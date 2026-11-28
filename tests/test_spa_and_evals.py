@@ -14,7 +14,8 @@ from app.main import create_app
 @pytest.mark.asyncio
 async def test_spa_serves_built_frontend_with_tagline() -> None:
     """FastAPI serves frontend/dist/index.html containing the required BreatheRoute tagline."""
-    assert (FRONTEND_DIST_DIR / "index.html").is_file()
+    if not (FRONTEND_DIST_DIR / "index.html").is_file():
+        pytest.skip("frontend/dist not built; run `npm run build` in frontend/ first")
     settings = Settings(demo_mode=True)
     app = create_app(settings, container=build_container(settings))
 
