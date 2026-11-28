@@ -165,7 +165,10 @@ class ToolDispatcher:
             rec = self.impact_calculator.find_purifier_size(parsed_pur.room_area)
             return rec.model_dump(mode="json")
 
-        parsed_kb = GetKnowledgeArgs.model_validate(raw_args)
-        topic = sanitize_user_text(parsed_kb.topic, max_length=200)
-        hits = self.rag_index.search(topic, top_k=3)
-        return {"citations": [hit.model_dump(mode="json") for hit in hits]}
+        if tool_name == "get_knowledge":
+            parsed_kb = GetKnowledgeArgs.model_validate(raw_args)
+            topic = sanitize_user_text(parsed_kb.topic, max_length=200)
+            hits = self.rag_index.search(topic, top_k=3)
+            return {"citations": [hit.model_dump(mode="json") for hit in hits]}
+
+        return {}

@@ -80,10 +80,10 @@ class Settings(BaseSettings):
     openaq_api_key: SecretStr | None = None
 
     # Model configuration
-    gemini_model: str = "gemini-3.8-flash"
+    gemini_model: str = "gemini-3.1-flash-lite-preview"
     gemini_embedding_model: str = "gemini-embedding-001"
     gemini_image_model: str = "imagen-3.0-generate-002"
-    gemini_judge_model: str = "gemini-3.8-flash"
+    gemini_judge_model: str = "gemini-3.1-flash-lite-preview"
     enable_search_grounding: bool = True
     enable_context_caching: bool = True
 
@@ -91,7 +91,7 @@ class Settings(BaseSettings):
     external_timeout_seconds: float = Field(default=8.0, gt=0.5, le=30.0)
     llm_timeout_seconds: float = Field(default=25.0, gt=1.0, le=90.0)
     max_retries: int = Field(default=2, ge=0, le=5)
-    max_output_tokens: int = Field(default=1400, ge=128, le=4096)
+    max_output_tokens: int = Field(default=2400, ge=128, le=4096)
     max_chat_tokens: int = Field(default=900, ge=128, le=2048)
 
     # Caching
@@ -108,6 +108,7 @@ class Settings(BaseSettings):
             "http://127.0.0.1:5173",
             "http://localhost:8000",
             "http://127.0.0.1:8000",
+            "https://breatheroute.onrender.com",
         ]
     )
     rate_limit_per_minute: int = Field(default=60, ge=1, le=2000)
@@ -115,7 +116,6 @@ class Settings(BaseSettings):
     max_upload_bytes: int = Field(default=5 * 1024 * 1024, ge=1024, le=10 * 1024 * 1024)
     max_image_dimension: int = Field(default=1024, ge=256, le=2048)
     max_query_chars: int = Field(default=500, ge=50, le=2000)
-    max_location_chars: int = Field(default=100, ge=10, le=200)
     location_grid_decimals: int = Field(default=2, ge=1, le=3)
 
     @property

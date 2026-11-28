@@ -113,6 +113,12 @@ export function DailyPlanView({
           </div>
         )}
 
+        {plan.generation_mode === "rule_fallback" && (
+          <div role="status" className="alert-box" style={{ marginTop: "0.75rem", marginBottom: 0 }}>
+            {t.plan.fallbackNotice}
+          </div>
+        )}
+
         <div
           className="grid-2"
           style={{

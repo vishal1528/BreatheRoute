@@ -9,7 +9,7 @@
       "exposure_reduction_pct": 28.0,
       "co2_saved_kg_per_week": 0.0,
       "pm25_saved_grams_per_week": 0.0,
-      "assumption": "Avoids 45-60 min morning inversion peak when Delhi-NCR PM2.5 averages ~35-45% above afternoon baseline.",
+      "assumption": "Avoids 45-60 min morning inversion peak when Indian urban morning PM2.5 averages ~35-45% above afternoon baseline.",
       "source_reference": "CPCB Continuous Ambient Air Quality Monitoring diurnal winter profile; WHO 2021 AQG"
     },
     "indoor_ventilation_timing": {

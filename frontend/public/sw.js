@@ -1,9 +1,14 @@
-const CACHE_NAME = "breatheroute-shell-v2";
-const SHELL_URLS = ["/", "/index.html", "/manifest.webmanifest"];
+const CACHE_NAME = "breatheroute-shell-v3";
+const SHELL_URLS = ["/", "/manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_URLS)).catch(() => undefined)
+    caches
+      .open(CACHE_NAME)
+      .then((cache) =>
+        Promise.allSettled(SHELL_URLS.map((url) => cache.add(url).catch(() => undefined)))
+      )
+      .catch(() => undefined)
   );
   self.skipWaiting();
 });
@@ -43,7 +48,7 @@ self.addEventListener("fetch", (event) => {
         const cached = await caches.match(req);
         if (cached) return cached;
         if (req.mode === "navigate") {
-          const shell = await caches.match("/index.html");
+          const shell = await caches.match("/");
           if (shell) return shell;
         }
         return Response.error();

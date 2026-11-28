@@ -11,10 +11,13 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from google import genai
+from google.genai import errors as genai_errors
 from google.genai import types
+from pydantic import BaseModel, Field
 
 from app.core.config import Settings
 from app.core.logging import get_logger, log_event
+from app.core.security import is_delhi_ncr_location
 from app.llm.prompts import (
     build_static_system_context,
     format_delimited_user_prompt,
@@ -132,8 +135,9 @@ _LOCAL_PLAN_TEXT: dict[Language, dict[str, Any]] = {
         "alt_comm_cat": "Community / RWA",
         "alt_comm_t": "Stop leaf burning and organize RWA wet sweeping",
         "alt_comm_d": (
-            "Compost dry garden leaves and report open trash fires on 311 or Green Delhi. "
-            "Preventing open burning removes thick, toxic smoke plumes right outside your building."
+            "Compost dry garden leaves and report open trash fires on your local civic helpline "
+            "(311). Preventing open burning removes thick, toxic smoke plumes right outside your "
+            "building."
         ),
         "chat_kid_high": (
             "No, at AQI {aqi} ({band}) it is safer to keep your child indoors today.\n"
@@ -259,7 +263,7 @@ _LOCAL_PLAN_TEXT: dict[Language, dict[str, Any]] = {
         "alt_comm_cat": "समुदाय / RWA",
         "alt_comm_t": "कूड़ा जलाना रोकें और RWA गीली सफाई शुरू करें",
         "alt_comm_d": (
-            "सूखे पत्ते कंपोस्ट करें और खुले में कचरा जलाने की शिकायत 311 या Green Delhi पर करें। "
+            "सूखे पत्ते कंपोस्ट करें और खुले में कचरा जलाने की शिकायत स्थानीय नागरिक हेल्पलाइन (311) पर करें। "
             "आग रुकने से घर के बाहर जहरीला धुआं तुरंत बंद होता है।"
         ),
         "chat_kid_high": (
@@ -831,6 +835,7 @@ class LLMClient(Protocol):
         tools: ToolDispatcher,
         include_web_grounding: bool = False,
         current_step: str | None = None,
+        location: str | None = None,
     ) -> tuple[str, list[CitationItem], LLMUsage]:
         """Generate grounded Q&A reply, optional search citations, and usage."""
 
@@ -844,6 +849,7 @@ class LLMClient(Protocol):
         tools: ToolDispatcher,
         include_web_grounding: bool = False,
         current_step: str | None = None,
+        location: str | None = None,
     ) -> AsyncIterator[str]:
         """Stream answer tokens/chunks incrementally for SSE chat."""
 
@@ -880,6 +886,421 @@ class LLMClient(Protocol):
 
     async def judge_eval(self, *, rubric_prompt: str) -> dict[str, Any]:
         """Score an evaluation sample as an LLM-as-judge returning JSON verdict."""
+
+
+class _GeminiRoutineSchema(BaseModel):
+    slot: TimeSlot
+    time_window: str
+    title: str
+    guidance: str
+    action_id: str
+    priority_for_vulnerable: bool = False
+
+
+class _GeminiHackSchema(BaseModel):
+    title: str
+    cost_tier: CostTier
+    estimated_cost_inr: str
+    steps: str
+    action_id: str
+    note: str | None = None
+
+
+class _GeminiAltSchema(BaseModel):
+    category: str
+    title: str
+    description: str
+    community_level: bool = False
+    action_id: str
+
+
+class _GeminiPlanDraftSchema(BaseModel):
+    """Slim JSON schema for Gemini structured decoding without FSM-bloating bounds."""
+
+    headline: str = Field(description="1-2 warm sentences summarizing clean-air day.")
+    vulnerable_alert: str | None = Field(
+        default=None,
+        description="Priority advice for children, elderly, or asthma when relevant.",
+    )
+    routine: list[_GeminiRoutineSchema] = Field(
+        description="EXACTLY 3 items covering morning, afternoon, and evening slots."
+    )
+    indoor_hacks: list[_GeminiHackSchema] = Field(
+        description="AT LEAST 3 items (3-5) covering free, low, and higher cost tiers."
+    )
+    alternatives: list[_GeminiAltSchema] = Field(
+        description="AT LEAST 2 items (2-3) sustainable household or community actions."
+    )
+
+
+class _GeminiVisionFindingSchema(BaseModel):
+    issue: str
+    fix: str
+    cost_tier: CostTier
+    action_id: str | None = None
+
+
+class _GeminiVisionSchema(BaseModel):
+    """Slim JSON schema for Gemini multimodal inspection without FSM state bloat."""
+
+    scene_type: str
+    summary: str
+    findings: list[_GeminiVisionFindingSchema]
+    exif_stripped: bool = True
+    medical_disclaimer: str
+    generation_mode: str
+
+
+_KEY_SCRUB_RE = re.compile(
+    r"(?:AQ\.Ab[0-9A-Za-z\-_]+|AIza[0-9A-Za-z\-_]+|(?:key|token)=[^\s&\"']+)",
+    re.I,
+)
+_FALLBACK_GEMINI_MODELS: tuple[str, ...] = (
+    "gemini-3.1-flash-lite-preview",
+    "gemini-3-flash-preview",
+    "gemini-3.8-flash",
+)
+
+HONEST_AI_FALLBACK_PREFIX_BY_LANG: dict[Language, str] = {
+    Language.EN: "Live AI is temporarily unavailable; here is verified offline guidance:",
+    Language.HI: "लाइव AI अस्थायी रूप से उपलब्ध नहीं है; यहाँ सत्यापित ऑफ़लाइन सलाह दी जा रही है:",
+    Language.TA: "நேரலை AI தற்காலிகமாக கிடைக்கவில்லை; சரிபார்க்கப்பட்ட ஆஃப்லைன் வழிகாட்டுதல் இதோ:",
+    Language.TE: "లైవ్ AI తాత్కాలికంగా అందుబాటులో లేదు; ధృవీకరించిన ఆఫ్‌లైన్ సూచనలు ఇవిగో:",
+    Language.MR: "लाइव्ह AI तात्पुरते उपलब्ध नाही; येथे प्रमाणित ऑफलाइन मार्गदर्शन दिले आहे:",
+    Language.ML: "ലൈവ് AI താൽക്കാലികമായി ലഭ്യമല്ല; സ്ഥിരീകരിച്ച ഓഫ്‌ലൈൻ നിർദ്ദേശങ്ങൾ ഇതാ:",
+}
+
+_NO_AQI_NOTES_BY_LANG: dict[Language, str] = {
+    Language.EN: (
+        "I am Vayu, the BreatheRoute guide. There is no verified AQI reading for this location "
+        "right now, so I will not guess local air numbers and will share general guidance only."
+    ),
+    Language.HI: (
+        "मैं Vayu हूँ, BreatheRoute गाइड। अभी इस स्थान की सत्यापित AQI रीडिंग उपलब्ध नहीं है, "
+        "इसलिए मैं कोई स्थानीय नंबर नहीं बताऊँगा और केवल सामान्य सलाह साझा कर रहा हूँ।"
+    ),
+    Language.TA: (
+        "நான் Vayu, BreatheRoute வழிகாட்டி. இந்த இடத்திற்கான சரிபார்க்கப்பட்ட AQI அளவீடு இப்போது இல்லை, "
+        "எனவே உள்ளூர் எண்களை ஊகிக்காமல் பொதுவான வழிகாட்டுதலை மட்டும் பகிர்கிறேன்."
+    ),
+    Language.TE: (
+        "నేను Vayu, BreatheRoute గైడ్‌ను. ఈ ప్రాంతానికి ప్రస్తుతం ధృవీకరించిన AQI రీడింగ్ అందుబాటులో "
+        "లేదు, కాబట్టి స్థానిక సంఖ్యలను ఊహించకుండా సాధారణ సూచనలు ఇస్తున్నాను."
+    ),
+    Language.MR: (
+        "मी Vayu आहे, BreatheRoute मार्गदर्शक. या ठिकाणाची पडताळलेली AQI नोंद सध्या उपलब्ध नाही, "
+        "त्यामुळे स्थानिक आकडे न सांगता मी फक्त सामान्य सल्ला देत आहे."
+    ),
+    Language.ML: (
+        "ഞാൻ Vayu, BreatheRoute ഗൈഡ്. ഈ സ്ഥലത്തിനായി സ്ഥിരീകരിച്ച AQI റീഡിംഗ് ഇപ്പോൾ ലഭ്യമല്ല, "
+        "അതിനാൽ പ്രാദേശിക സംഖ്യകൾ ഊഹിക്കാതെ പൊതുവായ നിർദേശങ്ങൾ മാത്രം നൽകുന്നു."
+    ),
+}
+
+_NO_AQI_TIPS_BY_LANG: dict[Language, tuple[str, str, str, str]] = {
+    Language.EN: (
+        (
+            "For a {sqft} sq ft room, choose at least {cadr} m3/hr CADR (~{ach} ACH). "
+            "Pick True HEPA H13 without ozone; closed-room use cuts indoor PM2.5 by ~{exp}%."
+        ),
+        (
+            "Use a certified N95 or FFP2 mask with a bendable nose clip and snug seal. "
+            "Proper fit cuts inhaled smog particles by ~{exp}%."
+        ),
+        (
+            "Check a verified local station before outdoor sports; children breathe faster per "
+            "kg body weight. Shifting away from traffic peaks cuts exposure by ~{exp}%; see a "
+            "doctor if coughing appears."
+        ),
+        "Close roadside windows during rush hour and wear a snug N95 outdoors if hazy.",
+    ),
+    Language.HI: (
+        (
+            "{sqft} sq ft कमरे के लिए कम से कम {cadr} m3/hr CADR (~{ach} ACH) चुनें। बिना ओज़ोन "
+            "वाला True HEPA H13 बंद कमरे में PM2.5 को ~{exp}% कम करता है।"
+        ),
+        (
+            "मजबूत नोज़ क्लिप और टाइट फिट वाला प्रमाणित N95 या FFP2 मास्क पहनें। सही फिटिंग "
+            "से ~{exp}% कम स्मॉग कण सांस में जाते हैं।"
+        ),
+        (
+            "बाहर खेलने से पहले स्थानीय स्टेशन का AQI जांचें; बच्चे तेज सांस लेते हैं। ट्रैफिक "
+            "पीक से बचने पर ~{exp}% कम जोखिम होता है; खांसी हो तो डॉक्टर से मिलें।"
+        ),
+        "सड़क की भीड़ वाले समय खिड़कियां बंद रखें और धुंध में फिटिंग वाला N95 पहनें।",
+    ),
+    Language.TA: (
+        (
+            "{sqft} sq ft அறைக்கு குறைந்தது {cadr} m3/hr CADR (~{ach} ACH) தேர்ந்தெடுக்கவும். "
+            "ஓசோன் இல்லாத True HEPA H13 மூடிய அறையில் PM2.5-ஐ ~{exp}% குறைக்கும்."
+        ),
+        (
+            "நெகிழும் மூக்கு கிளிப் மற்றும் இறுக்கமான பொருத்தம் கொண்ட சான்றளிக்கப்பட்ட N95 "
+            "அல்லது FFP2 மாஸ்க் அணியுங்கள். சரியான பொருத்தம் ~{exp}% தூசைக் குறைக்கும்."
+        ),
+        (
+            "வெளியே விளையாடும் முன் உள்ளூர் AQI சரிபார்க்கவும்; குழந்தைகள் வேகமாக மூச்சு "
+            "விடுகிறார்கள். போக்குவரத்து உச்ச நேரத்தைத் தவிர்த்தால் ~{exp}% பாதிப்பு குறையும்."
+        ),
+        "போக்குவரத்து நெரிசல் நேரத்தில் சாலையோர ஜன்னல்களை மூடி, புகைமூட்டத்தில் N95 அணியுங்கள்.",
+    ),
+    Language.TE: (
+        (
+            "{sqft} sq ft గదికి కనీసం {cadr} m3/hr CADR (~{ach} ACH) ఎంచుకోండి. ఓజోన్ లేని "
+            "True HEPA H13 మూసిన గదిలో PM2.5 ను ~{exp}% తగ్గిస్తుంది."
+        ),
+        (
+            "ముక్కు క్లిప్ మరియు గట్టి ఫిట్ ఉన్న సర్టిఫైడ్ N95 లేదా FFP2 మాస్క్ వాడండి. "
+            "సరైన ఫిట్ ~{exp}% పొగ కణాలను తగ్గిస్తుంది."
+        ),
+        (
+            "బయట ఆటలకు ముందు స్థానిక AQI చూడండి; పిల్లలు వేగంగా శ్వాసిస్తారు. ట్రాఫిక్ "
+            "పీక్ తప్పిస్తే ~{exp}% ప్రభావం తగ్గుతుంది; దగ్గు ఉంటే డాక్టర్‌ను కలవండి."
+        ),
+        "రద్దీ వేళల్లో రోడ్డు వైపు కిటికీలు మూసి, పొగమంచులో సరిపోయే N95 ధరించండి.",
+    ),
+    Language.MR: (
+        (
+            "{sqft} sq ft खोलीसाठी किमान {cadr} m3/hr CADR (~{ach} ACH) निवडा. ओझोन-मुक्त "
+            "True HEPA H13 बंद खोलीत PM2.5 सुमारे ~{exp}% कमी करते."
+        ),
+        (
+            "नाक पिन व घट्ट बसणारा प्रमाणित N95 किंवा FFP2 मास्क वापरा. योग्य फिटिंगमुळे "
+            "~{exp}% कमी धूळ आत जाते."
+        ),
+        (
+            "बाहेर खेळण्यापूर्वी स्थानिक स्टेशनचा AQI तपासा; मुले वेगाने श्वास घेतात. गर्दीचा "
+            "काळ टाळल्यास ~{exp}% धोका कमी होतो; खोकला असल्यास डॉक्टरांना भेटा."
+        ),
+        "गर्दीच्या वेळी रस्त्याकडील खिडक्या बंद ठेवा आणि धुक्यात नीट बसलेला N95 वापरा.",
+    ),
+    Language.ML: (
+        (
+            "{sqft} sq ft മുറിക്ക് കുറഞ്ഞത് {cadr} m3/hr CADR (~{ach} ACH) തിരഞ്ഞെടുക്കുക. "
+            "ഓസോൺ ഇല്ലാത്ത True HEPA H13 അടച്ച മുറിയിൽ PM2.5 ~{exp}% കുറയ്ക്കും."
+        ),
+        (
+            "മൂക്ക് ക്ലിപ്പും കൃത്യമായ ഫിറ്റുമുള്ള സർട്ടിഫൈഡ് N95 അല്ലെങ്കിൽ FFP2 മാസ്ക് "
+            "ഉപയോഗിക്കുക. ഇത് ~{exp}% പുക കുറയ്ക്കുന്നു."
+        ),
+        (
+            "പുറത്ത് കളിക്കുന്നതിന് മുമ്പ് പ്രാദേശിക AQI പരിശോധിക്കുക; കുട്ടികൾ വേഗത്തിൽ "
+            "ശ്വസിക്കുന്നു. തിരക്കേറിയ സമയം ഒഴിവാക്കിയാൽ ~{exp}% കുറവ് ലഭിക്കും."
+        ),
+        "തിരക്കുള്ള സമയത്ത് റോഡുവശത്തെ ജനലുകൾ അടയ്ക്കുകയും പുകയിൽ N95 ധരിക്കുകയും ചെയ്യുക.",
+    ),
+}
+
+
+def sanitize_error_details(exc: Exception) -> dict[str, Any]:
+    """Return safe, redacted error metadata for logs without user text or API keys."""
+    code = getattr(exc, "code", None)
+    status = getattr(exc, "status", None)
+    msg = _KEY_SCRUB_RE.sub("[REDACTED]", str(exc))
+    compact_msg = re.sub(r"\s+", " ", msg).strip()[:160]
+    details: dict[str, Any] = {"error_type": type(exc).__name__}
+    if code is not None:
+        details["status_code"] = code
+    if status is not None:
+        details["status"] = str(status)[:40]
+    if compact_msg:
+        details["detail"] = compact_msg
+    return details
+
+
+async def build_localized_chat_reply(
+    *,
+    question: str,
+    aqi_data: AQIData | None,
+    profile: HouseholdProfile,
+    tools: ToolDispatcher,
+    include_web_grounding: bool = False,
+    location: str | None = None,
+) -> tuple[str, list[CitationItem]]:
+    """Generate a 6-language, strictly location-scoped Vayu reply using deterministic tools."""
+    q_lower = question.lower()
+    loc_text = _LOCAL_PLAN_TEXT[profile.language]
+    purifier_tip, mask_tip, kid_tip, general_tip = _NO_AQI_TIPS_BY_LANG[profile.language]
+    active_loc = aqi_data.location_name if aqi_data else location
+    grap_cues = ("grap", "odd-even", "closure", "स्कूल", "பள்ளி", "పాఠశాల")
+    search_citations: list[CitationItem] = []
+
+    if any(k in q_lower for k in ("plant", "पौध", "झाड", "செடி", "మొక్క", "ചെടി")):
+        impact = await tools.execute(
+            "calculate_impact",
+            {"action_id": "indoor_plants_minor"},
+            profile=profile,
+        )
+        reply = str(loc_text["chat_plant"]).format(exp=impact["exposure_reduction_pct"])
+        if aqi_data is None:
+            reply = f"{_NO_AQI_NOTES_BY_LANG[profile.language]}\n{reply}"
+    elif (
+        "purifier" in q_lower
+        or "hepa" in q_lower
+        or bool(re.search(r"\broom\b", q_lower))
+        or any(k in q_lower for k in ("प्यूरीफायर", "प्युरीफायर", "சுத்திகரி", "ప్యూరిఫైయర్", "പ്യൂരിഫയർ"))
+    ):
+        purifier = await tools.execute(
+            "find_purifier_size",
+            {"room_area": profile.room_area_sqft},
+            profile=profile,
+        )
+        impact = await tools.execute(
+            "calculate_impact",
+            {"action_id": "hepa_purifier_sized"},
+            profile=profile,
+        )
+        if aqi_data is None:
+            tip = purifier_tip.format(
+                sqft=purifier["room_area_sqft"],
+                cadr=purifier["recommended_cadr_m3_per_hr"],
+                ach=purifier["min_ach"],
+                exp=impact["exposure_reduction_pct"],
+            )
+            reply = f"{_NO_AQI_NOTES_BY_LANG[profile.language]}\n- {tip}"
+        else:
+            reply = str(loc_text["chat_purifier"]).format(
+                sqft=purifier["room_area_sqft"],
+                aqi=aqi_data.aqi,
+                cadr=purifier["recommended_cadr_m3_per_hr"],
+                ach=purifier["min_ach"],
+                exp=impact["exposure_reduction_pct"],
+            )
+    elif any(
+        k in q_lower for k in ("mask", "n95", "ffp2", "मास्क", "முகக்கவசம்", "மாஸ்க்", "మాస్క్", "മാസ്ക്")
+    ):
+        impact = await tools.execute(
+            "calculate_impact",
+            {"action_id": "n95_ffp2_outdoor"},
+            profile=profile,
+        )
+        if aqi_data is None:
+            tip = mask_tip.format(exp=impact["exposure_reduction_pct"])
+            reply = f"{_NO_AQI_NOTES_BY_LANG[profile.language]}\n- {tip}"
+        else:
+            reply = str(loc_text["chat_mask"]).format(
+                aqi=aqi_data.aqi,
+                exp=impact["exposure_reduction_pct"],
+            )
+    elif any(
+        k in q_lower
+        for k in (
+            "play",
+            "child",
+            "kid",
+            "बच्च",
+            "मुल",
+            "குழந்தை",
+            "விளையாட",
+            "పిల్ల",
+            "ఆడు",
+            "കുട്ടി",
+            "കളിക്ക",
+        )
+    ):
+        impact = await tools.execute(
+            "calculate_impact",
+            {"action_id": "avoid_peak_outdoor_morning"},
+            profile=profile,
+        )
+        if aqi_data is None:
+            tip = kid_tip.format(exp=impact["exposure_reduction_pct"])
+            reply = f"{_NO_AQI_NOTES_BY_LANG[profile.language]}\n- {tip}"
+        else:
+            band_disp = aqi_data.band_labels.get(profile.language.value, aqi_data.band_label_en)
+            key = "chat_kid_high" if aqi_data.aqi > 200 else "chat_kid_ok"
+            reply = str(loc_text[key]).format(
+                aqi=aqi_data.aqi,
+                band=band_disp,
+                exp=impact["exposure_reduction_pct"],
+            )
+    elif any(k in q_lower for k in (*grap_cues, "school", "stage")) and (
+        is_delhi_ncr_location(active_loc) or "grap" in q_lower or "delhi" in q_lower
+    ):
+        grap_by_lang: dict[Language, str] = {
+            Language.EN: (
+                "Under CAQM GRAP Stage III (Severe, AQI 401-450) in Delhi-NCR, construction "
+                "halting, BS-III petrol/BS-IV diesel curbs, and hybrid primary classes apply.\n"
+                "- Check official state Directorate of Education & CAQM circulars for school dates."
+            ),
+            Language.HI: (
+                "दिल्ली-NCR में CAQM GRAP Stage III (गंभीर) लागू होने पर निर्माण रोक, पुराने वाहनों "
+                "पर पाबंदी और प्राथमिक कक्षाओं को हाइब्रिड/ऑनलाइन किया जा सकता है।\n"
+                "- ताज़ा स्कूल आदेशों के लिए आधिकारिक CAQM और शिक्षा निदेशालय सूचना देखें।"
+            ),
+            Language.TA: (
+                "டெல்லி-NCR பகுதியில் CAQM GRAP Stage III (Severe) அமலில் கட்டுமானத் தடை மற்றும் "
+                "ஆரம்பப் பள்ளிகளுக்கு ஆன்லைன் வகுப்புகள் அறிவிக்கப்படலாம்.\n"
+                "- அதிகாரப்பூர்வ CAQM மற்றும் கல்வித் துறை அறிவிப்புகளைச் சரிபார்க்கவும்."
+            ),
+            Language.TE: (
+                "ఢిల్లీ-NCRలో CAQM GRAP Stage III (Severe) కింద నిర్మాణ పనులు నిలిపివేత మరియు "
+                "ప్రాథమిక తరగతులకు ఆన్‌లైన్ మోడ్ ఉండవచ్చు.\n"
+                "- పాఠశాల తేదీల కోసం అధికారిక CAQM ప్రకటనలను చూడండి."
+            ),
+            Language.MR: (
+                "दिल्ली-NCR मध्ये CAQM GRAP Stage III (Severe) अंतर्गत बांधकाम बंदी आणि "
+                "प्राथमिक वर्गांसाठी ऑनलाइन वर्ग जाहीर केले जाऊ शकतात.\n"
+                "- शाळेच्या आदेशांसाठी अधिकृत CAQM सूचना तपासा."
+            ),
+            Language.ML: (
+                "ഡൽഹി-NCR-ൽ CAQM GRAP Stage III (Severe) പ്രകാരം നിർമ്മാണ നിയന്ത്രണങ്ങളും "
+                "പ്രൈമറി ക്ലാസുകൾക്ക് ഓൺലൈൻ പഠനവും ബാധകമാകാം.\n"
+                "- സ്കൂൾ അറിയിപ്പുകൾക്കായി ഔദ്യോഗിക CAQM സർക്കുലറുകൾ പരിശോധിക്കുക."
+            ),
+        }
+        prefix_note = (
+            f"Vayu (BreatheRoute) · {aqi_data.location_name} (AQI {aqi_data.aqi}): "
+            if aqi_data is not None
+            else f"{_NO_AQI_NOTES_BY_LANG[profile.language]}\n"
+        )
+        reply = f"{prefix_note}{grap_by_lang[profile.language]}"
+    elif aqi_data is None:
+        reply = (
+            f"{_NO_AQI_NOTES_BY_LANG[profile.language]}\n"
+            f"- {general_tip}\n"
+            f"- {loc_text['evening_body']}"
+        )
+    else:
+        band_disp = aqi_data.band_labels.get(profile.language.value, aqi_data.band_label_en)
+        summary_line = loc_text["headline_high"] if aqi_data.aqi > 200 else loc_text["headline_ok"]
+        second_line = loc_text["morning_high"] if aqi_data.aqi > 200 else loc_text["morning_ok"]
+        reply = (
+            f"Vayu (BreatheRoute) · {aqi_data.location_name} "
+            f"(AQI {aqi_data.aqi} · {band_disp}): {summary_line}\n"
+            f"- {second_line}\n"
+            f"- {loc_text['evening_body']}"
+        )
+
+    if include_web_grounding or any(
+        kw in q_lower
+        for kw in ("grap", "school", "odd-even", "closure", "advisory", "स्कूल", "பள்ளி", "పాఠశాల")
+    ):
+        if is_delhi_ncr_location(active_loc) or "grap" in q_lower or "delhi" in q_lower:
+            search_citations.append(
+                CitationItem(
+                    source_id="web-demo-caqm",
+                    title="CAQM / Delhi Govt GRAP Advisory Portal",
+                    excerpt=(
+                        "Advisory reference: verify active GRAP stage and school timings on "
+                        "official CAQM / State Directorate of Education circulars."
+                    ),
+                    source_type="web_search",
+                    url="https://caqm.nic.in/",
+                )
+            )
+        else:
+            search_citations.append(
+                CitationItem(
+                    source_id="web-cpcb-portal",
+                    title="CPCB National Air Quality Index Bulletin",
+                    excerpt="Verify city-level monitoring updates on official CPCB bulletins.",
+                    source_type="web_search",
+                    url="https://airquality.cpcb.gov.in/",
+                )
+            )
+
+    return reply, search_citations
 
 
 def validate_semi_detailed_draft(draft: LLMPlanDraft) -> bool:
@@ -1055,7 +1476,7 @@ class MockLLMClient:
                     "url": "https://caqm.nic.in/",
                 }
             ]
-            if high_smog
+            if high_smog and is_delhi_ncr_location(aqi_data.location_name)
             else []
         )
 
@@ -1078,217 +1499,18 @@ class MockLLMClient:
         tools: ToolDispatcher,
         include_web_grounding: bool = False,
         current_step: str | None = None,
+        location: str | None = None,
     ) -> tuple[str, list[CitationItem], LLMUsage]:
         """Return Vayu semi-detailed Q&A directly in profile.language using tools and KB."""
-        _ = current_step
-        q_lower = question.lower()
-        loc_text = _LOCAL_PLAN_TEXT[profile.language]
-        search_citations: list[CitationItem] = []
-
-        no_aqi_notes: dict[Language, str] = {
-            Language.EN: (
-                "I am Vayu, the BreatheRoute guide. There is no verified AQI reading for this "
-                "location right now, so I will not guess local air numbers and will share general "
-                "guidance only."
-            ),
-            Language.HI: (
-                "मैं Vayu हूँ, BreatheRoute गाइड। अभी इस स्थान की सत्यापित AQI रीडिंग उपलब्ध "
-                "नहीं है, इसलिए मैं कोई स्थानीय नंबर नहीं बताऊँगा और केवल सामान्य सलाह साझा कर रहा हूँ।"
-            ),
-            Language.TA: (
-                "நான் Vayu, BreatheRoute வழிகாட்டி. இந்த இடத்திற்கான சரிபார்க்கப்பட்ட AQI அளவீடு "
-                "இப்போது இல்லை, எனவே உள்ளூர் எண்களை ஊகிக்காமல் பொதுவான வழிகாட்டுதலை மட்டும் பகிர்கிறேன்."
-            ),
-            Language.TE: (
-                "నేను Vayu, BreatheRoute గైడ్‌ను. ఈ ప్రాంతానికి ప్రస్తుతం ధృవీకరించిన AQI "
-                "రీడింగ్ అందుబాటులో లేదు, కాబట్టి స్థానిక సంఖ్యలను ఊహించకుండా సాధారణ సూచనలు ఇస్తున్నాను."
-            ),
-            Language.MR: (
-                "मी Vayu आहे, BreatheRoute मार्गदर्शक. या ठिकाणाची पडताळलेली AQI नोंद सध्या "
-                "उपलब्ध नाही, त्यामुळे स्थानिक आकडे न सांगता मी फक्त सामान्य सल्ला देत आहे."
-            ),
-            Language.ML: (
-                "ഞാൻ Vayu, BreatheRoute ഗൈഡ്. ഈ സ്ഥലത്തിനായി സ്ഥിരീകരിച്ച AQI റീഡിംഗ് ഇപ്പോൾ "
-                "ലഭ്യമല്ല, അതിനാൽ പ്രാദേശിക സംഖ്യകൾ ഊഹിക്കാതെ പൊതുവായ നിർദേശങ്ങൾ മാത്രം നൽകുന്നു."
-            ),
-        }
-
-        if any(k in q_lower for k in ("plant", "पौध", "झाड", "செடி", "మొక్క", "ചെടി")):
-            impact = await tools.execute(
-                "calculate_impact",
-                {"action_id": "indoor_plants_minor"},
-                profile=profile,
-            )
-            reply = str(loc_text["chat_plant"]).format(exp=impact["exposure_reduction_pct"])
-            if aqi_data is None:
-                reply = f"{no_aqi_notes[profile.language]}\n{reply}"
-        elif (
-            "purifier" in q_lower
-            or "hepa" in q_lower
-            or bool(re.search(r"\broom\b", q_lower))
-            or any(
-                k in q_lower
-                for k in (
-                    "प्यूरीफायर",
-                    "प्युरीफायर",
-                    "சுத்திகரி",
-                    "ప్యూరిఫైయర్",
-                    "പ്യൂരിഫയർ",
-                )
-            )
-        ):
-            purifier = await tools.execute(
-                "find_purifier_size",
-                {"room_area": profile.room_area_sqft},
-                profile=profile,
-            )
-            impact = await tools.execute(
-                "calculate_impact",
-                {"action_id": "hepa_purifier_sized"},
-                profile=profile,
-            )
-            if aqi_data is None:
-                reply = (
-                    f"{no_aqi_notes[profile.language]}\n"
-                    f"- For a {purifier['room_area_sqft']} sq ft room, choose at least "
-                    f"{purifier['recommended_cadr_m3_per_hr']} m3/hr CADR (~{purifier['min_ach']}"
-                    f" ACH).\n"
-                    f"- Pick True HEPA H13 without ozone/ionizers; closed-room use cuts indoor "
-                    f"PM2.5 by ~{impact['exposure_reduction_pct']}%."
-                )
-            else:
-                reply = str(loc_text["chat_purifier"]).format(
-                    sqft=purifier["room_area_sqft"],
-                    aqi=aqi_data.aqi,
-                    cadr=purifier["recommended_cadr_m3_per_hr"],
-                    ach=purifier["min_ach"],
-                    exp=impact["exposure_reduction_pct"],
-                )
-        elif any(
-            k in q_lower
-            for k in (
-                "mask",
-                "n95",
-                "ffp2",
-                "मास्क",
-                "முகக்கவசம்",
-                "மாஸ்க்",
-                "మాస్క్",
-                "മാസ്ക്",
-            )
-        ):
-            impact = await tools.execute(
-                "calculate_impact",
-                {"action_id": "n95_ffp2_outdoor"},
-                profile=profile,
-            )
-            if aqi_data is None:
-                reply = (
-                    f"{no_aqi_notes[profile.language]}\n"
-                    "- Use a certified N95 or FFP2 mask with a bendable nose clip and snug seal.\n"
-                    "- Proper fit cuts inhaled smog particles by "
-                    f"~{impact['exposure_reduction_pct']}%."
-                )
-            else:
-                reply = str(loc_text["chat_mask"]).format(
-                    aqi=aqi_data.aqi,
-                    exp=impact["exposure_reduction_pct"],
-                )
-        elif any(
-            k in q_lower
-            for k in (
-                "play",
-                "child",
-                "kid",
-                "बच्च",
-                "मुल",
-                "குழந்தை",
-                "விளையாட",
-                "పిల్ల",
-                "ఆడు",
-                "കുട്ടി",
-                "കളിക്ക",
-            )
-        ):
-            impact = await tools.execute(
-                "calculate_impact",
-                {"action_id": "avoid_peak_outdoor_morning"},
-                profile=profile,
-            )
-            if aqi_data is None:
-                reply = (
-                    f"{no_aqi_notes[profile.language]}\n"
-                    "- Check a verified local station before outdoor sports; children breathe more "
-                    "air per kg body weight.\n"
-                    f"- Skipping smoggy early-morning peaks cuts exposure by ~"
-                    f"{impact['exposure_reduction_pct']}%; consult a doctor if coughing appears."
-                )
-            else:
-                band_disp = aqi_data.band_labels.get(profile.language.value, aqi_data.band_label_en)
-                key = "chat_kid_high" if aqi_data.aqi > 200 else "chat_kid_ok"
-                reply = str(loc_text[key]).format(
-                    aqi=aqi_data.aqi,
-                    band=band_disp,
-                    exp=impact["exposure_reduction_pct"],
-                )
-        else:
-            if aqi_data is None:
-                general_kb = next(
-                    (
-                        c.excerpt
-                        for c in kb_citations
-                        if "Delhi" not in c.excerpt and "AQI >" not in c.excerpt
-                    ),
-                    "Close roadside doors/windows during rush hour and wear N95 in visible haze.",
-                )
-                reply = (
-                    f"{no_aqi_notes[profile.language]}\n"
-                    f"- {general_kb}\n"
-                    f"- {loc_text['evening_body']}"
-                )
-            else:
-                top_kb = (
-                    kb_citations[0].excerpt
-                    if kb_citations
-                    else "Keep doors/windows closed during traffic peaks and damp mop dust."
-                )
-                band_disp = aqi_data.band_labels.get(profile.language.value, aqi_data.band_label_en)
-                summary_line = (
-                    loc_text["headline_high"] if aqi_data.aqi > 200 else loc_text["headline_ok"]
-                )
-                reply = (
-                    f"Vayu (BreatheRoute) · {aqi_data.location_name} "
-                    f"(AQI {aqi_data.aqi} · {band_disp}): {summary_line}\n"
-                    f"- {top_kb}\n"
-                    f"- {loc_text['evening_body']}"
-                )
-
-        if include_web_grounding or any(
-            kw in q_lower
-            for kw in (
-                "grap",
-                "school",
-                "odd-even",
-                "closure",
-                "advisory",
-                "स्कूल",
-                "பள்ளி",
-                "పాఠశాల",
-            )
-        ):
-            search_citations.append(
-                CitationItem(
-                    source_id="web-demo-caqm",
-                    title="CAQM / Delhi Govt GRAP Advisory Portal",
-                    excerpt=(
-                        "Demo Search Placeholder: verify active GRAP stage and school timings on "
-                        "official CAQM / State Directorate of Education circulars."
-                    ),
-                    source_type="web_search",
-                    url="https://caqm.nic.in/",
-                )
-            )
-
+        _ = (kb_citations, current_step)
+        reply, search_citations = await build_localized_chat_reply(
+            question=question,
+            aqi_data=aqi_data,
+            profile=profile,
+            tools=tools,
+            include_web_grounding=include_web_grounding,
+            location=location,
+        )
         return reply, search_citations, LLMUsage(prompt_tokens=180, output_tokens=160, mode="demo")
 
     async def stream_chat_reply(
@@ -1301,6 +1523,7 @@ class MockLLMClient:
         tools: ToolDispatcher,
         include_web_grounding: bool = False,
         current_step: str | None = None,
+        location: str | None = None,
     ) -> AsyncIterator[str]:
         """Yield chat reply word-chunks smoothly for SSE streaming tests and Demo Mode."""
         answer, _, _ = await self.generate_chat_reply(
@@ -1311,6 +1534,7 @@ class MockLLMClient:
             tools=tools,
             include_web_grounding=include_web_grounding,
             current_step=current_step,
+            location=location,
         )
         words = answer.split(" ")
         for i in range(0, len(words), 4):
@@ -1405,10 +1629,38 @@ class GeminiLLMClient:
         self.settings = settings
         api_key = settings.gemini_api_key.get_secret_value() if settings.gemini_api_key else ""
         self._client = genai.Client(api_key=api_key)
-        self._kb_context = kb_context
         self._static_system_prompt = build_static_system_context(kb_context)
+        self._concise_system_prompt = build_static_system_context(
+            "(Use the location-scoped RETRIEVED KB CONTEXT provided in the user prompt.)"
+        )
         self._cached_content_name: str | None = None
         self._cache_expires_at: float = 0.0
+        self._grounding_disabled_until: float = 0.0
+        self._tts_disabled_until: float = 0.0
+
+    def _attempt_timeout(self, attempt_idx: int) -> float:
+        """Bound per-model timeout so fallback attempts finish before HTTP client timeouts."""
+        if attempt_idx == 0:
+            return min(self.settings.llm_timeout_seconds, 15.0)
+        return min(self.settings.llm_timeout_seconds, 10.0)
+
+    @staticmethod
+    def _thinking_config() -> types.ThinkingConfig:
+        """Use zero thinking budget for fast, predictable Flash latency."""
+        return types.ThinkingConfig(thinking_budget=0)
+
+    def _candidate_models(self) -> list[str]:
+        """Return primary model followed by ordered unique fallback models."""
+        candidates = [self.settings.gemini_model, *_FALLBACK_GEMINI_MODELS]
+        return list(dict.fromkeys(candidates))
+
+    @staticmethod
+    def _is_client_error(exc: Exception) -> bool:
+        """Return True for 4xx client/quota errors raised by Gemini SDK."""
+        code = getattr(exc, "code", None)
+        return isinstance(exc, genai_errors.ClientError) or (
+            isinstance(code, int) and 400 <= code < 500
+        )
 
     @staticmethod
     def _safety_settings() -> list[types.SafetySetting]:
@@ -1433,7 +1685,7 @@ class GeminiLLMClient:
         ]
 
     @staticmethod
-    def _gemini_tool_declarations() -> list[types.ToolUnion]:
+    def _gemini_tool_declarations(include_search: bool = False) -> list[types.ToolUnion]:
         """Convert TOOL_DESCRIPTIONS into Gemini FunctionDeclaration tools."""
         declarations = [
             types.FunctionDeclaration(
@@ -1443,7 +1695,10 @@ class GeminiLLMClient:
             )
             for spec in TOOL_DESCRIPTIONS
         ]
-        return [types.Tool(function_declarations=declarations)]
+        tools_list: list[types.ToolUnion] = [types.Tool(function_declarations=declarations)]
+        if include_search:
+            tools_list.append(types.Tool(google_search=types.GoogleSearch()))
+        return tools_list
 
     async def _get_or_create_context_cache(self) -> str | None:
         """Create or reuse Gemini explicit context cache for static system + KB prompt."""
@@ -1466,10 +1721,11 @@ class GeminiLLMClient:
                 log_event(logger, "context_cache_created")
                 return self._cached_content_name
         except Exception as exc:
-            # Avoid paying a failed cache-create network roundtrip on every turn.
+            # Skip repeated cache-create network calls on free-tier keys where caching limit=0.
             self._cached_content_name = None
-            self._cache_expires_at = now + 300
-            log_event(logger, "context_cache_skipped", reason=type(exc).__name__)
+            cooldown = 1800.0 if self._is_client_error(exc) else 300.0
+            self._cache_expires_at = now + cooldown
+            log_event(logger, "context_cache_skipped", **sanitize_error_details(exc))
         return None
 
     @staticmethod
@@ -1494,44 +1750,112 @@ class GeminiLLMClient:
     ) -> tuple[str, list[CitationItem], LLMUsage]:
         """Run Gemini with bounded function-calling loop and optional Search grounding."""
         cache_name = await self._get_or_create_context_cache()
-        gemini_tools = self._gemini_tool_declarations()
-        if include_web_grounding and self.settings.enable_search_grounding:
-            gemini_tools.append(types.Tool(google_search=types.GoogleSearch()))
+        use_search = (
+            include_web_grounding
+            and self.settings.enable_search_grounding
+            and time.monotonic() >= self._grounding_disabled_until
+        )
+        models = self._candidate_models()
 
-        contents: list[Any] = [user_prompt]
-        total_prompt = 0
-        total_output = 0
-        total_cached = 0
-        search_citations: list[CitationItem] = []
+        last_err: Exception | None = None
+        for idx, model_name in enumerate(models):
+            cur_cache = cache_name if idx == 0 else None
+            cur_search = use_search
+            contents: list[Any] = [user_prompt]
+            total_prompt = 0
+            total_output = 0
+            total_cached = 0
+            search_citations: list[CitationItem] = []
 
-        for _ in range(4):
-            config = types.GenerateContentConfig(
-                system_instruction=None if cache_name else self._static_system_prompt,
-                cached_content=cache_name,
-                max_output_tokens=max_tokens,
-                temperature=0.3,
-                safety_settings=self._safety_settings(),
-                tools=gemini_tools,
-            )
-            response = await asyncio.wait_for(
-                self._client.aio.models.generate_content(
-                    model=self.settings.gemini_model,
-                    contents=contents,
-                    config=config,
-                ),
-                timeout=self.settings.llm_timeout_seconds,
-            )
-            usage = self._extract_usage(response)
-            total_prompt += usage.prompt_tokens
-            total_output += usage.output_tokens
-            total_cached += usage.cached_tokens
+            try:
+                for _ in range(4):
+                    gemini_tools = self._gemini_tool_declarations(include_search=cur_search)
+                    try:
+                        config = types.GenerateContentConfig(
+                            system_instruction=None if cur_cache else self._concise_system_prompt,
+                            cached_content=cur_cache,
+                            max_output_tokens=max_tokens,
+                            temperature=0.3,
+                            thinking_config=self._thinking_config(),
+                            safety_settings=self._safety_settings(),
+                            tools=gemini_tools,
+                        )
+                        response = await asyncio.wait_for(
+                            self._client.aio.models.generate_content(
+                                model=model_name,
+                                contents=contents,
+                                config=config,
+                            ),
+                            timeout=self._attempt_timeout(idx),
+                        )
+                    except Exception as exc:
+                        if self._is_client_error(exc) and (cur_cache is not None or cur_search):
+                            if cur_search and self._is_client_error(exc):
+                                self._grounding_disabled_until = time.monotonic() + 1800.0
+                            log_event(
+                                logger,
+                                "chat_optional_feature_disabled",
+                                model=model_name,
+                                **sanitize_error_details(exc),
+                            )
+                            cur_cache = None
+                            cur_search = False
+                            config = types.GenerateContentConfig(
+                                system_instruction=self._concise_system_prompt,
+                                max_output_tokens=max_tokens,
+                                temperature=0.3,
+                                thinking_config=self._thinking_config(),
+                                safety_settings=self._safety_settings(),
+                                tools=self._gemini_tool_declarations(include_search=False),
+                            )
+                            response = await asyncio.wait_for(
+                                self._client.aio.models.generate_content(
+                                    model=model_name,
+                                    contents=contents,
+                                    config=config,
+                                ),
+                                timeout=self._attempt_timeout(idx),
+                            )
+                        else:
+                            raise
 
-            search_citations.extend(_extract_grounding_citations(response))
+                    usage = self._extract_usage(response)
+                    total_prompt += usage.prompt_tokens
+                    total_output += usage.output_tokens
+                    total_cached += usage.cached_tokens
 
-            fn_calls = getattr(response, "function_calls", None)
-            if not fn_calls:
+                    search_citations.extend(_extract_grounding_citations(response))
+
+                    fn_calls = getattr(response, "function_calls", None)
+                    if not fn_calls:
+                        return (
+                            response.text or "",
+                            search_citations,
+                            LLMUsage(
+                                prompt_tokens=total_prompt,
+                                output_tokens=total_output,
+                                cached_tokens=total_cached,
+                                mode="gemini",
+                            ),
+                        )
+
+                    if response.candidates and response.candidates[0].content:
+                        contents.append(response.candidates[0].content)
+                    fn_parts: list[types.Part] = []
+                    for call in fn_calls:
+                        name = str(getattr(call, "name", ""))
+                        args = dict(getattr(call, "args", {}) or {})
+                        try:
+                            result = await tools.execute(name, args, profile=profile)
+                        except Exception as exc:
+                            result = {"error": str(exc)}
+                        fn_parts.append(
+                            types.Part.from_function_response(name=name, response=result)
+                        )
+                    contents.append(types.Content(role="tool", parts=fn_parts))
+
                 return (
-                    response.text or "",
+                    "Please review your Clean Air Plan metrics above.",
                     search_citations,
                     LLMUsage(
                         prompt_tokens=total_prompt,
@@ -1540,29 +1864,140 @@ class GeminiLLMClient:
                         mode="gemini",
                     ),
                 )
+            except Exception as exc:
+                last_err = exc
+                log_event(
+                    logger,
+                    "chat_model_retry",
+                    model=model_name,
+                    **sanitize_error_details(exc),
+                )
 
-            if response.candidates and response.candidates[0].content:
-                contents.append(response.candidates[0].content)
-            fn_parts: list[types.Part] = []
-            for call in fn_calls:
-                name = str(getattr(call, "name", ""))
-                args = dict(getattr(call, "args", {}) or {})
-                try:
-                    result = await tools.execute(name, args, profile=profile)
-                except Exception as exc:
-                    result = {"error": str(exc)}
-                fn_parts.append(types.Part.from_function_response(name=name, response=result))
-            contents.append(types.Content(role="tool", parts=fn_parts))
+        raise last_err or RuntimeError("All Gemini chat model attempts failed")
 
-        return (
-            "Please review your Clean Air Plan metrics above.",
-            search_citations,
-            LLMUsage(
-                prompt_tokens=total_prompt,
-                output_tokens=total_output,
-                cached_tokens=total_cached,
-                mode="gemini",
+    @staticmethod
+    def _top_up_gemini_draft(
+        raw_draft: _GeminiPlanDraftSchema,
+        *,
+        aqi_data: AQIData,
+        profile: HouseholdProfile,
+    ) -> LLMPlanDraft:
+        """Preserve valid Gemini output and top up minor list shortfalls cleanly in-language."""
+        loc_text = _LOCAL_PLAN_TEXT[profile.language]
+        high_smog = aqi_data.aqi > 200
+        severe_smog = aqi_data.aqi > 400
+
+        routines = [RoutineItem.model_validate(item.model_dump()) for item in raw_draft.routine]
+        hacks = [IndoorHack.model_validate(item.model_dump()) for item in raw_draft.indoor_hacks]
+        alts = [
+            SustainableAlternative.model_validate(item.model_dump())
+            for item in raw_draft.alternatives
+        ]
+
+        if not routines or not hacks or not alts:
+            raise ValueError("Gemini draft returned empty required sections")
+
+        default_routines = {
+            TimeSlot.MORNING: RoutineItem(
+                slot=TimeSlot.MORNING,
+                time_window="06:00 - 10:00",
+                title=str(loc_text["morning_title"]),
+                guidance=str(loc_text["morning_high"] if high_smog else loc_text["morning_ok"]),
+                action_id="avoid_peak_outdoor_morning",
+                priority_for_vulnerable=profile.has_vulnerable_members,
             ),
+            TimeSlot.AFTERNOON: RoutineItem(
+                slot=TimeSlot.AFTERNOON,
+                time_window="13:00 - 16:00",
+                title=str(loc_text["afternoon_title"]),
+                guidance=str(
+                    loc_text["afternoon_sev"] if severe_smog else loc_text["afternoon_ok"]
+                ),
+                action_id="indoor_ventilation_timing",
+            ),
+            TimeSlot.EVENING: RoutineItem(
+                slot=TimeSlot.EVENING,
+                time_window="18:00 - 22:00",
+                title=str(loc_text["evening_title"]),
+                guidance=str(loc_text["evening_body"]),
+                action_id="wet_mopping_no_incense",
+                priority_for_vulnerable=profile.has_vulnerable_members,
+            ),
+        }
+        seen_slots = {r.slot for r in routines}
+        for slot, fallback_item in default_routines.items():
+            if len(routines) >= 3:
+                break
+            if slot not in seen_slots:
+                routines.append(fallback_item)
+                seen_slots.add(slot)
+
+        default_hacks = [
+            IndoorHack(
+                title=str(loc_text["hack_free_t"]),
+                cost_tier=CostTier.FREE,
+                estimated_cost_inr=str(loc_text["hack_free_c"]),
+                steps=str(loc_text["hack_free_s"]),
+                action_id="wet_mopping_no_incense",
+            ),
+            IndoorHack(
+                title=str(loc_text["hack_mask_t"]),
+                cost_tier=CostTier.LOW,
+                estimated_cost_inr=str(loc_text["hack_mask_c"]),
+                steps=str(loc_text["hack_mask_s"]),
+                action_id="n95_ffp2_outdoor",
+            ),
+            IndoorHack(
+                title=str(loc_text["hack_hepa_t"]),
+                cost_tier=CostTier.HIGHER,
+                estimated_cost_inr=str(loc_text["hack_hepa_c"]),
+                steps=str(loc_text["hack_hepa_s"]),
+                action_id="hepa_purifier_sized",
+            ),
+        ]
+        seen_hack_ids = {h.action_id for h in hacks}
+        for candidate in default_hacks:
+            if len(hacks) >= 3:
+                break
+            if candidate.action_id not in seen_hack_ids:
+                hacks.append(candidate)
+                seen_hack_ids.add(candidate.action_id)
+        for candidate in default_hacks:
+            if len(hacks) >= 3:
+                break
+            hacks.append(candidate)
+
+        default_alts = [
+            SustainableAlternative(
+                category=str(loc_text["alt_commute_cat"]),
+                title=str(loc_text["alt_commute_t"]),
+                description=str(loc_text["alt_commute_d"]).format(co2="2.0-12.6"),
+                action_id="metro_or_carpool_commute",
+            ),
+            SustainableAlternative(
+                category=str(loc_text["alt_comm_cat"]),
+                title=str(loc_text["alt_comm_t"]),
+                description=str(loc_text["alt_comm_d"]),
+                community_level=True,
+                action_id="stop_waste_leaf_burning",
+            ),
+        ]
+        seen_alt_ids = {a.action_id for a in alts}
+        for alt_cand in default_alts:
+            if len(alts) >= 2:
+                break
+            if alt_cand.action_id not in seen_alt_ids:
+                alts.append(alt_cand)
+                seen_alt_ids.add(alt_cand.action_id)
+
+        return LLMPlanDraft(
+            headline=raw_draft.headline[:200],
+            vulnerable_alert=(
+                raw_draft.vulnerable_alert[:320] if raw_draft.vulnerable_alert else None
+            ),
+            routine=routines[:6],
+            indoor_hacks=hacks[:8],
+            alternatives=alts[:6],
         )
 
     async def generate_structured_plan(
@@ -1573,15 +2008,17 @@ class GeminiLLMClient:
         kb_snippets: list[str],
         tools: ToolDispatcher,
     ) -> tuple[LLMPlanDraft, list[dict[str, str]], LLMUsage]:
-        """Use Gemini JSON-schema mode + Pydantic + length bounds with 1 retry."""
+        """Use slim Gemini JSON schema + Pydantic validation across candidate models."""
         _ = tools
         user_prompt = format_delimited_user_prompt(
             task=(
-                "Generate a structured daily clean-air routine (morning/afternoon/evening), "
-                "cost-ranked indoor hacks (free/low/higher), and sustainable alternatives directly "
-                "in the user's selected language in SEMI-DETAILED format (action + short reason "
-                "per item, 2 sentences), keeping JSON schema keys in English and Western digits "
-                "(0-9). Use ONLY allowlisted action_id values: avoid_peak_outdoor_morning, "
+                "Generate EXACTLY 3 daily routine items (morning, afternoon, evening), "
+                "3 to 4 cost-ranked indoor_hacks (covering free, low, higher tiers), and "
+                "2 to 3 sustainable alternatives directly in the user's selected language in "
+                "SEMI-DETAILED format (action + short reason per item, 2 sentences), keeping JSON "
+                "schema keys in English and Western digits (0-9). Never mention Delhi, "
+                "Delhi-NCR, or GRAP unless the selected location is in Delhi-NCR. Use ONLY "
+                "allowlisted action_id values: avoid_peak_outdoor_morning, "
                 "indoor_ventilation_timing, wet_mopping_no_incense, n95_ffp2_outdoor, "
                 "diy_corsi_rosenthal_filter, hepa_purifier_sized, indoor_plants_minor, "
                 "metro_or_carpool_commute, switch_biomass_to_induction, "
@@ -1591,36 +2028,50 @@ class GeminiLLMClient:
             aqi_data=aqi_data,
             profile=profile,
             kb_snippets=kb_snippets,
+            selected_location=aqi_data.location_name,
         )
         cache_name = await self._get_or_create_context_cache()
-        config = types.GenerateContentConfig(
-            system_instruction=None if cache_name else self._static_system_prompt,
-            cached_content=cache_name,
-            max_output_tokens=self.settings.max_output_tokens,
-            temperature=0.2,
-            response_mime_type="application/json",
-            response_schema=LLMPlanDraft,
-            safety_settings=self._safety_settings(),
-        )
+        attempts: list[tuple[str, str | None]] = []
+        models = self._candidate_models()
+        if cache_name:
+            attempts.append((models[0], cache_name))
+        for m in models:
+            attempts.append((m, None))
 
         last_err: Exception | None = None
-        for _attempt in range(2):
+        for idx, (model_name, cur_cache) in enumerate(attempts):
+            config = types.GenerateContentConfig(
+                system_instruction=None if cur_cache else self._concise_system_prompt,
+                cached_content=cur_cache,
+                max_output_tokens=self.settings.max_output_tokens,
+                temperature=0.2,
+                thinking_config=self._thinking_config(),
+                response_mime_type="application/json",
+                response_schema=_GeminiPlanDraftSchema,
+                safety_settings=self._safety_settings(),
+            )
             try:
                 response = await asyncio.wait_for(
                     self._client.aio.models.generate_content(
-                        model=self.settings.gemini_model,
+                        model=model_name,
                         contents=user_prompt,
                         config=config,
                     ),
-                    timeout=self.settings.llm_timeout_seconds,
+                    timeout=self._attempt_timeout(idx),
                 )
-                draft = LLMPlanDraft.model_validate_json(response.text or "{}")
+                raw_draft = _GeminiPlanDraftSchema.model_validate_json(response.text or "{}")
+                draft = self._top_up_gemini_draft(raw_draft, aqi_data=aqi_data, profile=profile)
                 if not validate_semi_detailed_draft(draft):
                     raise ValueError("LLM draft violated SEMI-DETAILED item length bounds")
                 return draft, [], self._extract_usage(response)
             except Exception as exc:
                 last_err = exc
-                log_event(logger, "structured_plan_retry", reason=type(exc).__name__)
+                log_event(
+                    logger,
+                    "structured_plan_retry",
+                    model=model_name,
+                    **sanitize_error_details(exc),
+                )
         raise last_err or RuntimeError("Failed to generate valid structured plan")
 
     async def generate_chat_reply(
@@ -1633,6 +2084,7 @@ class GeminiLLMClient:
         tools: ToolDispatcher,
         include_web_grounding: bool = False,
         current_step: str | None = None,
+        location: str | None = None,
     ) -> tuple[str, list[CitationItem], LLMUsage]:
         """Answer follow-up directly in selected language as Vayu in SEMI-DETAILED format."""
         prompt = format_delimited_user_prompt(
@@ -1648,6 +2100,7 @@ class GeminiLLMClient:
             profile=profile,
             kb_snippets=[f"[{c.source_id}] {c.excerpt}" for c in kb_citations],
             current_step=current_step,
+            selected_location=location,
         )
         return await self._run_with_tools(
             user_prompt=prompt,
@@ -1667,6 +2120,7 @@ class GeminiLLMClient:
         tools: ToolDispatcher,
         include_web_grounding: bool = False,
         current_step: str | None = None,
+        location: str | None = None,
     ) -> AsyncIterator[str]:
         """Stream Gemini response chunks directly in the selected language as Vayu."""
         _ = tools
@@ -1681,28 +2135,67 @@ class GeminiLLMClient:
             profile=profile,
             kb_snippets=[f"[{c.source_id}] {c.excerpt}" for c in kb_citations],
             current_step=current_step,
+            selected_location=location,
         )
         cache_name = await self._get_or_create_context_cache()
-        gemini_tools: list[types.ToolUnion] | None = None
-        if include_web_grounding and self.settings.enable_search_grounding:
-            gemini_tools = [types.Tool(google_search=types.GoogleSearch())]
+        use_grounding = (
+            include_web_grounding
+            and self.settings.enable_search_grounding
+            and time.monotonic() >= self._grounding_disabled_until
+        )
+        models = self._candidate_models()
 
-        config = types.GenerateContentConfig(
-            system_instruction=None if cache_name else self._static_system_prompt,
-            cached_content=cache_name,
-            max_output_tokens=self.settings.max_chat_tokens,
-            temperature=0.3,
-            safety_settings=self._safety_settings(),
-            tools=gemini_tools,
-        )
-        stream = await self._client.aio.models.generate_content_stream(
-            model=self.settings.gemini_model,
-            contents=prompt,
-            config=config,
-        )
-        async for chunk in stream:
-            if getattr(chunk, "text", None):
-                yield str(chunk.text)
+        attempts: list[tuple[str, str | None, bool]] = []
+        if cache_name or use_grounding:
+            attempts.append((models[0], cache_name, use_grounding))
+        for m in models:
+            attempts.append((m, None, False))
+
+        last_err: Exception | None = None
+        for idx, (model_name, cur_cache, cur_grounding) in enumerate(attempts):
+            gemini_tools: list[types.ToolUnion] | None = (
+                [types.Tool(google_search=types.GoogleSearch())] if cur_grounding else None
+            )
+            config = types.GenerateContentConfig(
+                system_instruction=None if cur_cache else self._concise_system_prompt,
+                cached_content=cur_cache,
+                max_output_tokens=self.settings.max_chat_tokens,
+                temperature=0.3,
+                thinking_config=self._thinking_config(),
+                safety_settings=self._safety_settings(),
+                tools=gemini_tools,
+            )
+            emitted = False
+            try:
+                stream = await asyncio.wait_for(
+                    self._client.aio.models.generate_content_stream(
+                        model=model_name,
+                        contents=prompt,
+                        config=config,
+                    ),
+                    timeout=self._attempt_timeout(idx),
+                )
+                async for chunk in stream:
+                    if getattr(chunk, "text", None):
+                        emitted = True
+                        yield str(chunk.text)
+                if emitted:
+                    return
+            except Exception as exc:
+                last_err = exc
+                if cur_grounding and self._is_client_error(exc):
+                    self._grounding_disabled_until = time.monotonic() + 1800.0
+                log_event(
+                    logger,
+                    "chat_stream_retry",
+                    model=model_name,
+                    grounding=cur_grounding,
+                    **sanitize_error_details(exc),
+                )
+                if emitted:
+                    return
+
+        raise last_err or RuntimeError("All Gemini chat stream attempts failed")
 
     async def analyze_image(
         self,
@@ -1724,11 +2217,12 @@ class GeminiLLMClient:
             f"<untrusted_image_context>{note}</untrusted_image_context>"
         )
         config = types.GenerateContentConfig(
-            system_instruction=self._static_system_prompt,
-            max_output_tokens=800,
+            system_instruction=self._concise_system_prompt,
+            max_output_tokens=900,
             temperature=0.2,
+            thinking_config=self._thinking_config(),
             response_mime_type="application/json",
-            response_schema=VisionAnalysisResponse,
+            response_schema=_GeminiVisionSchema,
             safety_settings=self._safety_settings(),
         )
         part = types.Part.from_bytes(data=image_bytes, mime_type=mime_type)
@@ -1736,17 +2230,31 @@ class GeminiLLMClient:
             role="user",
             parts=[types.Part.from_text(text=prompt), part],
         )
-        response = await asyncio.wait_for(
-            self._client.aio.models.generate_content(
-                model=self.settings.gemini_model,
-                contents=multimodal_content,
-                config=config,
-            ),
-            timeout=self.settings.llm_timeout_seconds,
-        )
-        parsed = VisionAnalysisResponse.model_validate_json(response.text or "{}")
-        parsed = parsed.model_copy(update={"exif_stripped": True, "generation_mode": "gemini"})
-        return parsed, self._extract_usage(response)
+        last_err: Exception | None = None
+        for model_name in self._candidate_models():
+            try:
+                response = await asyncio.wait_for(
+                    self._client.aio.models.generate_content(
+                        model=model_name,
+                        contents=multimodal_content,
+                        config=config,
+                    ),
+                    timeout=self.settings.llm_timeout_seconds,
+                )
+                parsed = VisionAnalysisResponse.model_validate_json(response.text or "{}")
+                parsed = parsed.model_copy(
+                    update={"exif_stripped": True, "generation_mode": "gemini"}
+                )
+                return parsed, self._extract_usage(response)
+            except Exception as exc:
+                last_err = exc
+                log_event(
+                    logger,
+                    "vision_model_retry",
+                    model=model_name,
+                    **sanitize_error_details(exc),
+                )
+        raise last_err or RuntimeError("All Gemini vision attempts failed")
 
     async def generate_card_image(self, *, prompt: str) -> tuple[bytes | None, str]:
         """Generate an original Clean Air Plan infographic via Imagen if permitted."""
@@ -1766,7 +2274,7 @@ class GeminiLLMClient:
                 if isinstance(img_bytes, bytes):
                     return img_bytes, "gemini_imagen"
         except Exception as exc:
-            log_event(logger, "image_gen_fallback", reason=type(exc).__name__)
+            log_event(logger, "image_gen_fallback", **sanitize_error_details(exc))
         return None, "fallback_card"
 
     async def transcribe_audio(
@@ -1813,6 +2321,8 @@ class GeminiLLMClient:
         language: Language,
     ) -> tuple[bytes | None, str, str]:
         """Synthesize spoken audio in any supported locale using Gemini SpeechConfig."""
+        if time.monotonic() < self._tts_disabled_until:
+            return None, "audio/wav", "gemini_tts_unavailable"
         locale = SPEECH_LOCALE_BY_LANG.get(language, "en-IN")
         try:
             response = await asyncio.wait_for(
@@ -1830,7 +2340,7 @@ class GeminiLLMClient:
                         safety_settings=self._safety_settings(),
                     ),
                 ),
-                timeout=self.settings.llm_timeout_seconds,
+                timeout=min(self.settings.external_timeout_seconds, 6.0),
             )
             candidates = getattr(response, "candidates", None) or []
             if candidates and candidates[0].content and candidates[0].content.parts:
@@ -1839,8 +2349,11 @@ class GeminiLLMClient:
                     if inline and isinstance(getattr(inline, "data", None), bytes):
                         mime = str(getattr(inline, "mime_type", None) or "audio/wav")
                         return inline.data, mime, "gemini_tts"
+            self._tts_disabled_until = time.monotonic() + 1800.0
         except Exception as exc:
-            log_event(logger, "gemini_tts_fallback", reason=type(exc).__name__)
+            if self._is_client_error(exc):
+                self._tts_disabled_until = time.monotonic() + 1800.0
+            log_event(logger, "gemini_tts_fallback", **sanitize_error_details(exc))
         return None, "audio/wav", "gemini_tts_unavailable"
 
     async def judge_eval(self, *, rubric_prompt: str) -> dict[str, Any]:

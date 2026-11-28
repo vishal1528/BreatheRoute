@@ -20,6 +20,7 @@ async def health_check(container: AppContainer = Depends(get_container)) -> dict
         "app": APP_NAME,
         "tagline": APP_TAGLINE,
         "version": APP_VERSION,
+        "environment": container.settings.app_env,
         "demo_mode": not container.settings.has_live_gemini,
         "rag_chunks": len(container.rag_index.chunks),
         "rag_backend": container.rag_index.backend_name,

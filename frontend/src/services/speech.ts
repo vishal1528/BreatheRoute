@@ -120,19 +120,20 @@ export async function speakTextSmart(params: {
     return;
   }
 
-  // Fallback to backend /api/v1/voice/speak (Gemini TTS) with exact language parameter.
+  // Fallback to backend /api/v1/voice/speak (Gemini TTS / gTTS) with exact language parameter.
   try {
     const res = await requestSpeechAudio(text, language);
     if (res.audio_base64) {
       const audio = new Audio(`data:${res.mime_type};base64,${res.audio_base64}`);
       activeAudio = audio;
       audio.onended = () => {
-        activeAudio = null;
+        if (activeAudio === audio) activeAudio = null;
         onEnd();
       };
       audio.onerror = () => {
-        activeAudio = null;
+        if (activeAudio === audio) activeAudio = null;
         onEnd();
+        onUnavailable(unavailableMessage);
       };
       onStart?.();
       await audio.play();
@@ -141,6 +142,9 @@ export async function speakTextSmart(params: {
     onEnd();
     onUnavailable(res.unavailable_reason || unavailableMessage);
   } catch {
+    if (activeAudio) {
+      activeAudio = null;
+    }
     onEnd();
     onUnavailable(unavailableMessage);
   }

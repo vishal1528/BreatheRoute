@@ -8,20 +8,21 @@ import te from "../i18n/te.json";
 import { ASSISTANT_NAME, BRAND_NAME, SUPPORTED_LANGUAGES } from "../i18n";
 import { loadProfile, normalizeStoredLanguage } from "../services/storage";
 
-function collectLeafKeyPaths(obj: unknown, prefix = ""): string[] {
+function collectLeafEntries(obj: unknown, prefix = ""): Array<[string, string]> {
   if (Array.isArray(obj)) {
-    return [`${prefix}[] (len=${obj.length})`];
+    return [[`${prefix}[] (len=${obj.length})`, JSON.stringify(obj)]];
   }
   if (obj && typeof obj === "object") {
     return Object.entries(obj as Record<string, unknown>).flatMap(([k, v]) =>
-      collectLeafKeyPaths(v, prefix ? `${prefix}.${k}` : k)
+      collectLeafEntries(v, prefix ? `${prefix}.${k}` : k)
     );
   }
-  return [prefix];
+  return [[prefix, String(obj ?? "")]];
 }
 
 describe("6-language i18n parity and localStorage migration", () => {
-  const enPaths = collectLeafKeyPaths(en).sort();
+  const enEntries = collectLeafEntries(en);
+  const enPaths = enEntries.map(([k]) => k).sort();
   const locales = [
     ["hi", hi],
     ["ta", ta],
@@ -35,8 +36,12 @@ describe("6-language i18n parity and localStorage migration", () => {
   });
 
   it.each(locales)("%s.json matches en.json keys with no missing or extra keys", (_code, dict) => {
-    const paths = collectLeafKeyPaths(dict).sort();
+    const entries = collectLeafEntries(dict);
+    const paths = entries.map(([k]) => k).sort();
     expect(paths).toEqual(enPaths);
+    for (const [, val] of entries) {
+      expect(val.trim().length).toBeGreaterThan(0);
+    }
     expect(dict.appName).toBe(BRAND_NAME);
     expect(dict.tagline).toContain(BRAND_NAME);
     expect(dict.vayu.askButton).toContain(ASSISTANT_NAME);

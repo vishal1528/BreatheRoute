@@ -161,6 +161,64 @@ async def test_voice_speak_returns_audio_when_tts_available() -> None:
 
 
 @pytest.mark.asyncio
+async def test_voice_speak_handles_long_daily_plan_and_gtts_for_all_languages(
+    monkeypatch,
+) -> None:
+    """Long Daily Plans (>1500 chars) avoid 422 and gTTS synthesizes audio/mpeg when offline."""
+    from app.models.profile import Language
+    from app.services.voice import VoiceService
+
+    settings = Settings(demo_mode=False, gemini_api_key="fake-key")
+    container = build_container(settings)
+
+    long_plan_text = "சுத்தமான காற்று வழிகாட்டுதல். " * 140  # > 3600 chars (< 5000 cap)
+    assert len(long_plan_text) > 1500
+    chunks = VoiceService._split_tts_chunks(long_plan_text)
+    assert len(chunks) > 1
+    assert all(len(ch) <= 380 for ch in chunks)
+    # Verify parallel _render_gtts_mp3 stitches chunk bytes via _fetch_gtts_chunk
+    seen_chunks: list[str] = []
+    with monkeypatch.context() as mp_ctx:
+        mp_ctx.setattr(
+            VoiceService,
+            "_fetch_gtts_chunk",
+            staticmethod(
+                lambda chunk, lang_code: (seen_chunks.append(chunk) or f"[{lang_code}]".encode())
+            ),
+        )
+        merged = VoiceService._render_gtts_mp3(long_plan_text, "ta")
+    assert len(seen_chunks) == len(chunks)
+    assert merged == b"[ta]" * len(chunks)
+
+    async def no_gemini_audio(*, text: str, language: Language):
+        return None, "audio/wav", "gemini_tts_unavailable"
+
+    monkeypatch.setattr(container.llm_client, "synthesize_speech", no_gemini_audio)
+    monkeypatch.setattr(
+        container.voice_service,
+        "_render_gtts_mp3",
+        lambda text, lang_code: f"ID3-{lang_code}-{len(text)}".encode(),
+    )
+
+    app = create_app(settings, container=container)
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+        for lang in ("en", "hi", "ta", "te", "mr", "ml"):
+            payload_text = long_plan_text if lang == "ta" else "Clean air guidance sample."
+            resp = await client.post(
+                "/api/v1/voice/speak",
+                json={"text": payload_text, "language": lang},
+            )
+            assert resp.status_code == 200
+            body = resp.json()
+            assert body["mime_type"] == "audio/mpeg"
+            assert body["generation_mode"] == "gtts"
+            assert body["unavailable_reason"] is None
+            assert base64.b64decode(body["audio_base64"]).startswith(f"ID3-{lang}-".encode())
+
+
+@pytest.mark.asyncio
 async def test_card_renders_all_six_languages_without_missing_glyphs() -> None:
     """Every supported language card renders cleanly using bundled Noto fonts."""
     from app.models.profile import Language

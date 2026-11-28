@@ -85,6 +85,7 @@ export function App() {
   const [vayuOpen, setVayuOpen] = useState<boolean>(false);
   const [vayuMessages, setVayuMessages] = useState<ChatMessage[]>([]);
   const prevLanguageRef = useRef<Language>(profile.language);
+  const prevScopedLocationRef = useRef<string>(location.trim().toLowerCase());
 
   const t = getTranslations(profile.language);
   const hasValidAqi = Boolean(aqi && doesAqiMatchQuery(aqi, location));
@@ -121,6 +122,15 @@ export function App() {
   useEffect(() => {
     saveProfile(profile);
   }, [profile]);
+
+  // Clear Vayu history when switching to a different city so old city context never leaks.
+  useEffect(() => {
+    const normalized = location.trim().toLowerCase();
+    if (normalized && prevScopedLocationRef.current !== normalized) {
+      prevScopedLocationRef.current = normalized;
+      setVayuMessages([]);
+    }
+  }, [location]);
 
   // Single source of truth for language: stop ongoing speech & refresh active plan if changed.
   useEffect(() => {

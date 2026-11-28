@@ -9,8 +9,16 @@ from typing import Any
 from app.core.cache import TTLCache, stable_hash
 from app.core.config import APP_TAGLINE, APP_TAGLINES_BY_LANG, Settings
 from app.core.logging import ObservabilityMetrics, get_logger, log_event
-from app.core.security import moderate_user_input
-from app.llm.client import _LOCAL_PLAN_TEXT, LLMClient, LLMUsage, validate_semi_detailed_draft
+from app.core.security import is_delhi_ncr_location, moderate_user_input
+from app.llm.client import (
+    _LOCAL_PLAN_TEXT,
+    HONEST_AI_FALLBACK_PREFIX_BY_LANG,
+    LLMClient,
+    LLMUsage,
+    build_localized_chat_reply,
+    sanitize_error_details,
+    validate_semi_detailed_draft,
+)
 from app.llm.safety import append_medical_escalation, get_medical_disclaimer
 from app.llm.tools import ToolDispatcher
 from app.models.aqi import AQIData
@@ -291,8 +299,14 @@ class AdviceService:
             lon=request.lon,
         )
 
+        location_scope = (
+            "delhi-ncr"
+            if is_delhi_ncr_location(aqi_data.location_name)
+            else aqi_data.location_name.strip().lower()[:60]
+        )
         cache_key = stable_hash(
             {
+                "location_scope": location_scope,
                 "aqi_band": aqi_data.band.value,
                 "profile": request.profile.cache_fingerprint(),
             }
@@ -319,6 +333,7 @@ class AdviceService:
             f"{aqi_data.band_label_en} AQI routine indoor hacks "
             f"{request.profile.cooking_fuel.value}",
             top_k=4,
+            location=request.location,
         )
         kb_snippets = [hit.excerpt for hit in kb_hits]
         citations = [f"{hit.title} ({hit.source_id})" for hit in kb_hits]
@@ -335,7 +350,7 @@ class AdviceService:
             if not validate_semi_detailed_draft(draft):
                 raise ValueError("Draft violated SEMI-DETAILED item bounds")
         except Exception as exc:
-            log_event(logger, "plan_llm_fallback", error=type(exc).__name__)
+            log_event(logger, "plan_llm_fallback", **sanitize_error_details(exc))
             draft = self._build_rule_based_draft(aqi_data=aqi_data, profile=request.profile)
             usage = LLMUsage(mode="rule_fallback")
 
@@ -381,13 +396,20 @@ class AdviceService:
         )
         planner_steps.append(f"get_forecast('{forecast.location_name}') -> 7-day AQI outlook")
 
-        # Step 2: Retrieve GRAP & weekly guidance from RAG
+        # Step 2: Retrieve location-appropriate regional guidance from RAG
+        is_ncr = is_delhi_ncr_location(forecast.location_name)
+        kb_topic = (
+            "GRAP stages weekly routine ventilation window"
+            if is_ncr
+            else "regional AQI weekly routine ventilation window"
+        )
         _ = await self.tools.execute(
             "get_knowledge",
-            {"topic": "GRAP stages weekly routine ventilation window"},
+            {"topic": kb_topic},
             profile=request.profile,
         )
-        planner_steps.append("get_knowledge('GRAP stages & weekly routine') -> KB grounded")
+        kb_label = "GRAP stages & weekly routine" if is_ncr else "regional AQI & weekly routine"
+        planner_steps.append(f"get_knowledge('{kb_label}') -> KB grounded")
 
         # Step 3: Compute deterministic commute & indoor impact
         commute_imp = self.impact_calculator.calculate_impact(
@@ -469,6 +491,27 @@ class AdviceService:
         except AQIDataUnavailableError:
             return None
 
+    async def _build_honest_chat_fallback(
+        self,
+        *,
+        question: str,
+        aqi_data: AQIData | None,
+        profile: HouseholdProfile,
+        include_web_grounding: bool,
+        location: str | None,
+    ) -> tuple[str, list[CitationItem]]:
+        """Build localized 6-language guidance with an honest AI-unavailable notice."""
+        body, search_cites = await build_localized_chat_reply(
+            question=question,
+            aqi_data=aqi_data,
+            profile=profile,
+            tools=self.tools,
+            include_web_grounding=include_web_grounding,
+            location=location,
+        )
+        prefix = HONEST_AI_FALLBACK_PREFIX_BY_LANG[profile.language]
+        return f"{prefix}\n\n{body}", search_cites
+
     async def answer_chat(self, request: ChatRequest) -> ChatResponse:
         """Handle grounded follow-up Q&A with moderation, RAG, tools, and search separation."""
         started = time.perf_counter()
@@ -487,7 +530,11 @@ class AdviceService:
             )
 
         aqi_data = await self._resolve_chat_aqi(request)
-        kb_citations = self.rag_index.search(decision.sanitized_text, top_k=3)
+        kb_citations = self.rag_index.search(
+            decision.sanitized_text,
+            top_k=3,
+            location=request.location,
+        )
 
         usage = LLMUsage(mode="rule_fallback")
         search_citations: list[CitationItem] = []
@@ -500,24 +547,17 @@ class AdviceService:
                 tools=self.tools,
                 include_web_grounding=request.include_web_grounding,
                 current_step=request.current_step,
+                location=request.location,
             )
         except Exception as exc:
-            log_event(logger, "chat_llm_fallback", error=type(exc).__name__)
-            fallback_text = (
-                kb_citations[0].excerpt
-                if kb_citations
-                else (
-                    aqi_data.advisory_summary
-                    if aqi_data is not None
-                    else "Keep indoor air clean, avoid smoke, and wear a snug N95 outdoors if hazy."
-                )
+            log_event(logger, "chat_llm_fallback", **sanitize_error_details(exc))
+            answer, search_citations = await self._build_honest_chat_fallback(
+                question=decision.sanitized_text,
+                aqi_data=aqi_data,
+                profile=request.profile,
+                include_web_grounding=request.include_web_grounding,
+                location=request.location,
             )
-            prefix = (
-                f"{aqi_data.location_name} (AQI {aqi_data.aqi}): "
-                if aqi_data is not None
-                else "Vayu (BreatheRoute) — no verified AQI for this location right now: "
-            )
-            answer = f"{prefix}{fallback_text}"
 
         answer = append_medical_escalation(
             answer,
@@ -563,21 +603,37 @@ class AdviceService:
             return
 
         aqi_data = await self._resolve_chat_aqi(request)
-        kb_citations = self.rag_index.search(decision.sanitized_text, top_k=3)
+        kb_citations = self.rag_index.search(
+            decision.sanitized_text,
+            top_k=3,
+            location=request.location,
+        )
         search_citations: list[CitationItem] = []
+        active_loc = aqi_data.location_name if aqi_data else request.location
+        q_lower = decision.sanitized_text.lower()
         if request.include_web_grounding or any(
-            kw in decision.sanitized_text.lower()
-            for kw in ("grap", "school", "odd-even", "closure", "advisory")
+            kw in q_lower for kw in ("grap", "school", "odd-even", "closure", "advisory")
         ):
-            search_citations.append(
-                CitationItem(
-                    source_id="web-advisory-caqm",
-                    title="CAQM / State GRAP Advisory Portal",
-                    excerpt="Verify live GRAP stage and school circulars on official portals.",
-                    source_type="web_search",
-                    url="https://caqm.nic.in/",
+            if is_delhi_ncr_location(active_loc) or "grap" in q_lower or "delhi" in q_lower:
+                search_citations.append(
+                    CitationItem(
+                        source_id="web-advisory-caqm",
+                        title="CAQM / State GRAP Advisory Portal",
+                        excerpt="Verify live GRAP stage and school circulars on official portals.",
+                        source_type="web_search",
+                        url="https://caqm.nic.in/",
+                    )
                 )
-            )
+            else:
+                search_citations.append(
+                    CitationItem(
+                        source_id="web-cpcb-portal",
+                        title="CPCB National Air Quality Index Bulletin",
+                        excerpt="Verify city-level monitoring updates on official CPCB bulletins.",
+                        source_type="web_search",
+                        url="https://airquality.cpcb.gov.in/",
+                    )
+                )
 
         yield {
             "event": "metadata",
@@ -600,19 +656,18 @@ class AdviceService:
                 tools=self.tools,
                 include_web_grounding=request.include_web_grounding,
                 current_step=request.current_step,
+                location=request.location,
             ):
                 yield {"event": "chunk", "data": {"text": token}}
         except Exception as exc:
-            log_event(logger, "chat_stream_fallback", error=type(exc).__name__)
+            log_event(logger, "chat_stream_fallback", **sanitize_error_details(exc))
             mode_used = "rule_fallback"
-            fallback_text = (
-                kb_citations[0].excerpt
-                if kb_citations
-                else (
-                    aqi_data.advisory_summary
-                    if aqi_data is not None
-                    else "No verified AQI reading right now; focus on clean indoor air."
-                )
+            fallback_text, _ = await self._build_honest_chat_fallback(
+                question=decision.sanitized_text,
+                aqi_data=aqi_data,
+                profile=request.profile,
+                include_web_grounding=request.include_web_grounding,
+                location=request.location,
             )
             yield {"event": "chunk", "data": {"text": fallback_text}}
 

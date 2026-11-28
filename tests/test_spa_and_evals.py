@@ -24,6 +24,13 @@ async def test_spa_serves_built_frontend_with_tagline() -> None:
         res = await client.get("/")
         assert res.status_code == 200
         assert "BreatheRoute: plan your family's cleaner-air day." in res.text
+        index_res = await client.get("/index.html")
+        assert index_res.status_code == 200
+        manifest_res = await client.get("/manifest.webmanifest")
+        assert manifest_res.status_code == 200
+        sw_res = await client.get("/sw.js")
+        assert sw_res.status_code == 200
+        assert 'SHELL_URLS = ["/", "/manifest.webmanifest"]' in sw_res.text
 
 
 @pytest.mark.asyncio

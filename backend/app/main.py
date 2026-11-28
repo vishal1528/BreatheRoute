@@ -104,6 +104,7 @@ def create_app(
             application.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
 
         @application.get("/", include_in_schema=False)
+        @application.get("/index.html", include_in_schema=False)
         async def serve_spa_index() -> FileResponse:
             return FileResponse(static_dir / "index.html")
 

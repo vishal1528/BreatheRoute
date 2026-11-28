@@ -2,20 +2,33 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
+import io
+import re
+from concurrent.futures import ThreadPoolExecutor
 
 from app.core.config import Settings
 from app.core.logging import get_logger, log_event
 from app.core.security import sanitize_user_text
 from app.llm.client import LLMClient
 from app.models.profile import Language
-from app.models.voice import SpeakResponse, TranscribeResponse
+from app.models.voice import MAX_SPEAK_TEXT_CHARS, SpeakResponse, TranscribeResponse
 
 logger = get_logger("services.voice")
 
 ALLOWED_AUDIO_MIME_TYPES = frozenset(
     {"audio/webm", "audio/wav", "audio/x-wav", "audio/mpeg", "audio/mp3", "audio/ogg", "audio/mp4"}
 )
+
+_GTTS_LANG_BY_LANGUAGE: dict[Language, str] = {
+    Language.EN: "en",
+    Language.HI: "hi",
+    Language.TA: "ta",
+    Language.TE: "te",
+    Language.MR: "mr",
+    Language.ML: "ml",
+}
 
 _VOICE_UNAVAILABLE_BY_LANG: dict[Language, str] = {
     Language.EN: "Voice playback is not available on this device.",
@@ -74,13 +87,85 @@ class VoiceService:
                 generation_mode="browser_web_speech_fallback",
             )
 
+    @staticmethod
+    def _split_tts_chunks(text: str, max_chars: int = 380) -> list[str]:
+        """Split long speech text along sentence/clause boundaries for parallel gTTS fetch."""
+        cleaned = " ".join(text.split())
+        if len(cleaned) <= max_chars:
+            return [cleaned] if cleaned else []
+
+        sentences = [s.strip() for s in re.split(r"(?<=[.!?।\n])\s+", cleaned) if s.strip()]
+        chunks: list[str] = []
+        current = ""
+        for sent in sentences:
+            if len(sent) > max_chars:
+                if current:
+                    chunks.append(current)
+                    current = ""
+                words = sent.split(" ")
+                for word in words:
+                    if len(current) + len(word) + 1 <= max_chars:
+                        current = f"{current} {word}".strip()
+                    else:
+                        if current:
+                            chunks.append(current)
+                        current = word[:max_chars]
+            elif len(current) + len(sent) + 1 <= max_chars:
+                current = f"{current} {sent}".strip()
+            else:
+                chunks.append(current)
+                current = sent
+        if current:
+            chunks.append(current)
+        return chunks
+
+    @staticmethod
+    def _fetch_gtts_chunk(chunk: str, lang_code: str) -> bytes:
+        """Fetch one gTTS MP3 chunk synchronously."""
+        from gtts import gTTS  # type: ignore[import-untyped]
+
+        buf = io.BytesIO()
+        gTTS(text=chunk, lang=lang_code, timeout=6.0).write_to_fp(buf)
+        return buf.getvalue()
+
+    @classmethod
+    def _render_gtts_mp3(cls, text: str, lang_code: str) -> bytes:
+        """Render MP3 speech via parallel gTTS chunks so full Daily Plans finish quickly."""
+        chunks = cls._split_tts_chunks(text)
+        if not chunks:
+            return b""
+        if len(chunks) == 1:
+            return cls._fetch_gtts_chunk(chunks[0], lang_code)
+        with ThreadPoolExecutor(max_workers=min(4, len(chunks))) as pool:
+            parts = list(pool.map(lambda c: cls._fetch_gtts_chunk(c, lang_code), chunks))
+        return b"".join(parts)
+
     async def synthesize(self, text: str, language: Language) -> SpeakResponse:
-        """Generate cloud TTS audio when available or return localized unavailability notice."""
-        cleaned = sanitize_user_text(text, max_length=1500)
+        """Generate Gemini TTS or gTTS audio, returning a localized notice if offline."""
+        cleaned = sanitize_user_text(text, max_length=MAX_SPEAK_TEXT_CHARS)
         audio_bytes, mime_type, mode = await self.llm_client.synthesize_speech(
             text=cleaned,
             language=language,
         )
+        if not audio_bytes and not self.settings.demo_mode:
+            lang_code = _GTTS_LANG_BY_LANGUAGE.get(language, "en")
+            try:
+                gtts_bytes = await asyncio.wait_for(
+                    asyncio.to_thread(self._render_gtts_mp3, cleaned, lang_code),
+                    timeout=max(self.settings.external_timeout_seconds, 20.0),
+                )
+                if gtts_bytes:
+                    audio_bytes = gtts_bytes
+                    mime_type = "audio/mpeg"
+                    mode = "gtts"
+            except Exception as exc:
+                log_event(
+                    logger,
+                    "voice_gtts_fallback_failed",
+                    reason=type(exc).__name__,
+                    language=language.value,
+                )
+
         if audio_bytes:
             return SpeakResponse(
                 audio_base64=base64.b64encode(audio_bytes).decode("ascii"),

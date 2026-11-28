@@ -24,7 +24,7 @@ export function WeeklyPlanView({ weekly, loading, t, onGenerate }: WeeklyPlanVie
           <h2 id="weekly-heading" style={{ margin: 0 }}>
             {t.weekly.heading}
           </h2>
-          <p style={{ margin: "0.25rem 0 0", color: "var(--muted)" }}>{t.weekly.sub}</p>
+          <p style={{ margin: "0.25rem 0 0", color: "var(--theme-muted)" }}>{t.weekly.sub}</p>
         </div>
         <button type="button" className="btn btn-primary" onClick={onGenerate} disabled={loading}>
           {loading ? "..." : t.weekly.loadBtn}
@@ -47,7 +47,7 @@ export function WeeklyPlanView({ weekly, loading, t, onGenerate }: WeeklyPlanVie
               <article
                 key={day.date}
                 style={{
-                  border: "1px solid var(--border)",
+                  border: "1px solid var(--theme-border)",
                   borderRadius: "10px",
                   padding: "0.85rem",
                 }}

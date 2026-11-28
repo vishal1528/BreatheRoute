@@ -334,8 +334,11 @@ describe("BreatheRoute PWA", () => {
     openAqBanner.unmount();
   });
 
-  it("service worker skips /api/ requests and never caches API responses", () => {
+  it("service worker precaches / resiliently without /index.html 404 and skips /api/", () => {
     const swCode = readFileSync("public/sw.js", "utf-8");
+    expect(swCode).toContain('SHELL_URLS = ["/", "/manifest.webmanifest"]');
+    expect(swCode).not.toContain("/index.html");
+    expect(swCode).toContain("Promise.allSettled");
     expect(swCode).toContain('url.pathname.startsWith("/api/")');
     expect(swCode).toContain("url.origin !== self.location.origin");
   });
@@ -572,5 +575,94 @@ describe("BreatheRoute PWA", () => {
       current_step: "location",
       has_valid_aqi: false,
     });
+  });
+
+  it("clears Vayu conversation when switching cities and shows honest fallback notice on rule_fallback", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+        if (url.includes("/api/v1/chat/stream")) {
+          const parsed = JSON.parse(String(init?.body || "{}")) as Record<string, unknown>;
+          return Promise.resolve({
+            ok: true,
+            body: new ReadableStream({
+              start(controller) {
+                const enc = new TextEncoder();
+                controller.enqueue(
+                  enc.encode(
+                    `event: metadata\ndata: ${JSON.stringify({
+                      kb_citations: [],
+                      search_citations: [],
+                      medical_disclaimer: "Not medical advice.",
+                      escalate_to_doctor: false,
+                      blocked: false,
+                    })}\n\n`
+                  )
+                );
+                controller.enqueue(
+                  enc.encode(
+                    `event: chunk\ndata: ${JSON.stringify({
+                      text: `City message for ${parsed.location}`,
+                    })}\n\n`
+                  )
+                );
+                controller.enqueue(
+                  enc.encode(`event: done\ndata: ${JSON.stringify({ generation_mode: "demo" })}\n\n`)
+                );
+                controller.close();
+              },
+            }),
+          } as unknown as Response);
+        }
+        if (url.includes("/api/v1/plan")) {
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({
+              ...MOCK_PLAN,
+              generation_mode: "rule_fallback",
+            }),
+          });
+        }
+        if (url.includes("Mumbai")) {
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({
+              ...MOCK_AQI,
+              location_name: "Mumbai (Bandra-Kurla Complex)",
+              aqi: 142,
+              band: "moderate",
+              band_label_en: "Moderate",
+            }),
+          });
+        }
+        return Promise.resolve({ ok: true, json: async () => MOCK_AQI });
+      })
+    );
+
+    render(<App />);
+    await waitFor(() => expect(screen.getByText(/AQI 348/)).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: "Ask Vayu" }));
+    fireEvent.click(screen.getByRole("button", { name: "What does today's AQI mean for my family?" }));
+    await waitFor(() => expect(screen.getByText("City message for Delhi-NCR")).toBeInTheDocument());
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    // Switching location clears old Delhi-NCR chat history so it cannot contaminate Mumbai
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Mumbai" } });
+    fireEvent.click(screen.getByRole("button", { name: /Check Air/i }));
+    await waitFor(() =>
+      expect(screen.getByText(/Mumbai \(Bandra-Kurla Complex\)/)).toBeInTheDocument()
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Ask Vayu" }));
+    expect(screen.queryByText("City message for Delhi-NCR")).not.toBeInTheDocument();
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    fireEvent.click(screen.getByRole("button", { name: /Continue to 60s Family Setup/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Build Today's Clean Air Plan/i }));
+    await waitFor(() =>
+      expect(
+        screen.getByText(/Live AI is temporarily busy, so this plan uses verified offline clean-air guidance/i)
+      ).toBeInTheDocument()
+    );
   });
 });

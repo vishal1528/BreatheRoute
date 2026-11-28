@@ -10,7 +10,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from app.core.config import Settings
 from app.core.logging import ObservabilityMetrics, get_logger, log_event
 from app.core.security import moderate_user_input
-from app.llm.client import _LOCAL_PLAN_TEXT, LLMClient
+from app.llm.client import _LOCAL_PLAN_TEXT, LLMClient, sanitize_error_details
 from app.llm.safety import get_medical_disclaimer
 from app.models.aqi import AQIData
 from app.models.plan import CostTier
@@ -115,7 +115,7 @@ class VisionService:
                 }
             )
         except Exception as exc:
-            log_event(logger, "vision_llm_fallback", reason=type(exc).__name__)
+            log_event(logger, "vision_llm_fallback", **sanitize_error_details(exc))
             loc_text = _LOCAL_PLAN_TEXT[profile.language]
             return VisionAnalysisResponse(
                 scene_type="indoor_or_sky",

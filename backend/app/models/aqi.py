@@ -27,14 +27,6 @@ class AQIProviderSource(StrEnum):
     DEMO = "demo"
 
 
-class LocationQuery(BaseModel):
-    """Validated location lookup parameters."""
-
-    query: str | None = Field(default=None, min_length=1, max_length=100)
-    lat: float | None = Field(default=None, ge=-90.0, le=90.0)
-    lon: float | None = Field(default=None, ge=-180.0, le=180.0)
-
-
 class AQIData(BaseModel):
     """Normalized AQI reading returned to clients and LLM tools."""
 

@@ -13,6 +13,7 @@ from numpy.typing import NDArray
 
 from app.core.config import KB_DIR
 from app.core.logging import get_logger, log_event
+from app.core.security import is_delhi_ncr_location
 from app.models.chat import CitationItem
 
 logger = get_logger("services.rag")
@@ -295,23 +296,40 @@ class KnowledgeBaseIndex:
             backend=self.backend_name,
         )
 
-    def search(self, query: str, *, top_k: int = 3) -> list[CitationItem]:
-        """Retrieve top_k curated KB citations with multilingual query normalization."""
+    def search(
+        self,
+        query: str,
+        *,
+        top_k: int = 3,
+        location: str | None = None,
+    ) -> list[CitationItem]:
+        """Retrieve top_k curated KB citations scoped cleanly by location."""
         if not self.chunks or not query.strip():
             return []
 
         normalized = normalize_multilingual_query(query)
         q_vec = self.embedder.embed_query(normalized).reshape(1, -1)
         if self._faiss_index is not None and _HAS_FAISS:
-            scores_arr, _ = self._faiss_index.search(q_vec, len(self.chunks))  # type: ignore[attr-defined]
-            dense_scores = (self._matrix @ q_vec.T).reshape(-1)
-            _ = scores_arr
+            scores_arr, idx_arr = self._faiss_index.search(q_vec, len(self.chunks))  # type: ignore[attr-defined]
+            dense_scores = np.zeros(len(self.chunks), dtype=np.float32)
+            for pos, chunk_idx in enumerate(idx_arr[0]):
+                if 0 <= int(chunk_idx) < len(self.chunks):
+                    dense_scores[int(chunk_idx)] = float(scores_arr[0][pos])
         else:
             dense_scores = (self._matrix @ q_vec.T).reshape(-1)
+
+        allow_delhi_grap = (
+            location is None
+            or not location.strip()
+            or is_delhi_ncr_location(location)
+            or any(term in normalized.lower() for term in ("grap", "delhi", "caqm"))
+        )
 
         q_tokens = frozenset(_TOKEN_RE.findall(normalized.lower()))
         scored: list[tuple[float, KnowledgeChunk]] = []
         for idx, chunk in enumerate(self.chunks):
+            if not allow_delhi_grap and chunk.source_id.startswith("grap_stages_delhi"):
+                continue
             overlap = len(q_tokens & chunk.tokens)
             lexical_bonus = overlap / max(len(q_tokens), 1)
             hybrid_score = 0.6 * float(dense_scores[idx]) + 0.4 * lexical_bonus

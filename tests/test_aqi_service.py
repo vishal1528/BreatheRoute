@@ -181,3 +181,38 @@ async def test_pin_resolution_exact_prefix_waqi_search_and_errors() -> None:
         assert "Delhi" in live_110059.location_name
         assert "110059" in live_110059.location_name
         assert any("/search/" in u and "keyword=Delhi" in u for u in captured_urls)
+
+
+@pytest.mark.asyncio
+async def test_delhi_ncr_chip_queries_live_delhi_waqi_before_demo() -> None:
+    """Quick chip 'Delhi-NCR' queries live WAQI 'delhi' feed instead of failing over to demo."""
+    seen_urls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        seen_urls.append(url)
+        if "/feed/delhi/" in url.lower():
+            return httpx.Response(
+                200,
+                json={
+                    "status": "ok",
+                    "data": {
+                        "aqi": 212,
+                        "dominentpol": "pm25",
+                        "city": {"name": "ITO, Delhi, Delhi, India"},
+                        "iaqi": {"pm25": {"v": 95.0}},
+                        "time": {"iso": "2026-11-28T12:00:00Z"},
+                    },
+                },
+            )
+        return httpx.Response(200, json={"status": "error", "data": "Unknown station"})
+
+    live_settings = Settings(demo_mode=False, waqi_api_key="fake-key", max_retries=0)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        svc = AQIService(live_settings, http_client=client)
+        res = await svc.get_aqi(query="Delhi-NCR", prefer_cache=False)
+        assert res.source == AQIProviderSource.WAQI
+        assert res.is_fallback is False
+        assert res.aqi == 212
+        assert "ITO, Delhi" in res.location_name
+        assert any("/feed/delhi/" in u.lower() for u in seen_urls)

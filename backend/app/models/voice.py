@@ -6,9 +6,11 @@ from pydantic import BaseModel, Field
 
 from app.models.profile import Language
 
+MAX_SPEAK_TEXT_CHARS = 5000
+
 
 class TranscribeResponse(BaseModel):
-    """Result of transcribing a Hindi/English voice question."""
+    """Result of transcribing a spoken question across supported languages."""
 
     transcript: str = Field(..., max_length=500)
     detected_language: str = Field(default="en", max_length=16)
@@ -18,7 +20,7 @@ class TranscribeResponse(BaseModel):
 class SpeakRequest(BaseModel):
     """Request to read aloud a plan or answer."""
 
-    text: str = Field(..., min_length=1, max_length=1500)
+    text: str = Field(..., min_length=1, max_length=MAX_SPEAK_TEXT_CHARS)
     language: Language = Language.EN
 
 

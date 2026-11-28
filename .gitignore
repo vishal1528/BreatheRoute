@@ -16,6 +16,7 @@ htmlcov/
 frontend/node_modules/
 frontend/dist/
 .vite/
+*.tsbuildinfo
 
 # OS / IDE
 .DS_Store

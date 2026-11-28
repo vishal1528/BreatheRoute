@@ -19,6 +19,24 @@ from starlette.types import ASGIApp
 from app.core.logging import request_id_ctx
 
 _CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+_NON_NCR_OVERRIDE_RE = re.compile(r"\bhapur\b|\bmeerut\b|\bbulandshahr\b", re.I)
+_NCR_PIN_PREFIX_RE = re.compile(r"\b(?:110|121|122|201)\d{3}\b")
+_NCR_LOCATION_RE = re.compile(
+    r"\b(?:delhi|new delhi|delhi-ncr|ncr|rohini|anand vihar|dwarka|pitampura|"
+    r"janakpuri|okhla|ito|gurugram|gurgaon|noida|greater noida|ghaziabad|faridabad)\b",
+    re.I,
+)
+
+
+def is_delhi_ncr_location(location: str | None) -> bool:
+    """Return True only when the location refers to Delhi-NCR stations or PINs."""
+    if not location:
+        return False
+    cleaned = location.strip()
+    if not cleaned or _NON_NCR_OVERRIDE_RE.search(cleaned):
+        return False
+    return bool(_NCR_LOCATION_RE.search(cleaned) or _NCR_PIN_PREFIX_RE.search(cleaned))
+
 
 _INJECTION_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"ignore\s+(all\s+|any\s+)?(previous|prior|above)\s+instructions", re.I),

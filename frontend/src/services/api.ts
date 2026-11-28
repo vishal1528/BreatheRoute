@@ -42,7 +42,7 @@ export function localizeApiError(err: unknown, t: TranslationDict): string {
 async function fetchJsonWithTimeout<T>(
   url: string,
   options: RequestInit = {},
-  timeoutMs = 20000
+  timeoutMs = 28000
 ): Promise<T> {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);

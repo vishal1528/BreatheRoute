@@ -1,6 +1,9 @@
 # BreatheRoute: plan your family's cleaner-air day.
 
-**BreatheRoute** is a GenAI-powered, privacy-first air-quality assistant that helps families and housing societies (RWAs) navigate severe winter smog (primarily designed around Delhi-NCR, and compatible with any city worldwide). Every screen answers one practical question: **"What should my family do today, and what difference will it make?"**
+**BreatheRoute** is a GenAI-powered, privacy-first air-quality assistant that helps families and housing societies (RWAs) navigate air pollution (with rich Delhi-NCR GRAP support when in NCR, and clean location-scoped guidance for any city worldwide). Every screen answers one practical question: **"What should my family do today, and what difference will it make?"**
+
+- **Live Deployment (Render Free Tier)**: https://breatheroute.onrender.com/
+- **Architecture & Trade-offs**: [DESIGN.md](DESIGN.md)
 
 > *General air-quality guidance only — not medical advice. Consult a doctor promptly for respiratory symptoms.*
 
@@ -10,17 +13,17 @@
 
 ```mermaid
 flowchart LR
-    U["Mobile-First PWA<br/>(React + Vite + TypeScript)<br/>localStorage Profile & Offline Plan"] -->|HTTPS / SSE / Multipart| API["FastAPI Backend<br/>Rate Limit · Security Headers · Pydantic v2"]
+    U["Mobile-First PWA<br/>(React + Vite + TypeScript)<br/>localStorage Profile · SW Shell Cache"] -->|HTTPS / SSE / Multipart| API["FastAPI Backend<br/>Rate Limit · Security Headers · CORS · Pydantic v2"]
 
-    API --> AQI["AQIService<br/>1. WAQI Primary<br/>2. OpenAQ Fallback<br/>3. 15m TTL Cache<br/>4. Demo Fallback"]
-    U -.->|Fallback before demo| LS["Browser localStorage<br/>Last Successful Reading + Timestamp"]
-    API --> ADV["AdviceService & Weekly Planner<br/>Plan Cache (band + profile hash)<br/>Rule-Based Fallback"]
+    API --> AQI["AQIService<br/>1. WAQI Primary (incl. Delhi-NCR → delhi)<br/>2. OpenAQ Fallback<br/>3. 15m TTL Cache · 4. Demo Fallback"]
+    U -.->|Saved live reading + timestamp| LS["Browser localStorage<br/>Profile · Location · Offline Plan"]
+    API --> ADV["AdviceService & Weekly Planner<br/>Location-Scoped RAG + Plan Cache<br/>6-Lang Honest Fallback"]
     API --> VIS["VisionService<br/>Pillow EXIF/GPS Strip<br/>Resize <=1024px · In-Memory"]
-    API --> VOICE["VoiceService & CardService<br/>Web Speech Fallback · Branded PNG"]
+    API --> VOICE["VoiceService & CardService<br/>Gemini TTS / gTTS MP3 Fallback<br/>Branded Noto PNG"]
 
-    ADV --> IMP["ImpactCalculator & CADR Sizer<br/>data/emission_factors.json"]
-    ADV --> RAG["KnowledgeBaseIndex<br/>FAISS FlatIP (NumPy fallback)<br/>data/kb/*.md"]
-    ADV --> LLM["Swappable LLMClient<br/>GeminiLLMClient (google-genai) | MockLLMClient"]
+    ADV --> IMP["ImpactCalculator & CADR Sizer<br/>backend/app/data/emission_factors.json"]
+    ADV --> RAG["KnowledgeBaseIndex<br/>FAISS FlatIP (NumPy fallback)<br/>Location-Scoped KB"]
+    ADV --> LLM["Swappable LLMClient<br/>GeminiLLMClient (Slim JSON + Retry) | MockLLMClient"]
 
     LLM -->|Structured JSON, Tools, Context Cache, Search Grounding| GEM["Google Gemini API"]
     AQI -->|Coarse 2-decimal grid coords| EXT["WAQI / OpenAQ APIs"]
@@ -38,12 +41,12 @@ flowchart LR
    - Indoor air hacks ranked by cost (**Free** → **Low Cost** → **Higher Cost** + exact HEPA CADR sizing).
    - Sustainable household & community/RWA alternatives.
    - Deterministic **IMPACT** line on every action computed by `ImpactCalculator` from `backend/app/data/emission_factors.json` — the LLM explains returned metrics and never invents numbers.
-5. **Persistent "Vayu" Guide Across Every Screen**: Floating `"Ask Vayu"` trigger opens an accessible slide-over side drawer on desktop (bottom sheet on mobile) with persistent conversation history across steps/tabs/Share modal, step-specific suggested question chips in all 6 languages (`Vayu` & `BreatheRoute` kept in Latin script), minimal profile forwarding on general location questions, honest no-AQI general guidance without inventing numbers, streaming SSE with **Stop**, **Clear chat**, keyboard focus trapping + `Esc` close, curated KB (`FAISS`) + separated Google Search citations, prompt-injection defense, voice I/O, and clinical escalation notices.
+5. **Persistent "Vayu" Guide Across Every Screen**: Floating `"Ask Vayu"` trigger opens an accessible slide-over side drawer on desktop (bottom sheet on mobile) with persistent conversation history across steps/tabs/Share modal (automatically cleared when switching cities to prevent cross-city bleed), step-specific suggested question chips in all 6 languages (`Vayu` & `BreatheRoute` kept in Latin script), minimal profile forwarding on general location questions, strict location scoping (no Delhi/GRAP mentions outside Delhi-NCR), honest no-AQI general guidance without inventing numbers, streaming SSE with **Stop**, **Clear chat**, keyboard focus trapping + `Esc` close, curated KB (`FAISS`) + separated external advisories, prompt-injection defense, voice I/O, and clinical escalation notices.
 6. **Multimodal Vision, 6-Language Voice & Community Sharing**:
    - Upload room/window/kitchen/sky photos (EXIF/GPS stripped, downscaled in memory, never stored).
-   - Voice input & read-aloud across **English (`en-IN`), हिन्दी (`hi-IN`), தமிழ் (`ta-IN`), తెలుగు (`te-IN`), मराठी (`mr-IN`), and മലയാളം (`ml-IN`)** (`voiceschanged` + explicit voice selection, backend Gemini TTS fallback via `/api/v1/voice/speak`, and clear localized unavailability notice rather than reading Indic text with a wrong-language voice).
+   - Voice input & read-aloud across **English (`en-IN`), हिन्दी (`hi-IN`), தமிழ் (`ta-IN`), తెలుగు (`te-IN`), मराठी (`mr-IN`), and മലയാളം (`ml-IN`)** (`voiceschanged` + explicit voice selection, `/api/v1/voice/speak` supporting full Daily Plans up to 5,000 chars with Gemini TTS + `gTTS` MP3 fallback when live, and localized unavailability notice offline).
    - Shareable 1-page printable PDF Clean Air Plan, downloadable AQI-themed PNG infographic card rendered with bundled OFL Noto Sans fonts, and copyable WhatsApp text summary in the selected language.
-7. **Multilingual, Semi-Detailed & Accessible (WCAG 2.1 AA)**: Supports **English**, **हिन्दी**, **தமிழ்**, **తెలుగు**, **मराठी**, and **മലയാളം** using one fixed **Semi-Detailed** explanation style (short action + reason + verified impact line per item, ~120–150 word chat answers, vulnerable advice first), icon + text + color AQI indicators, and offline last-plan PWA caching.
+7. **Multilingual, Semi-Detailed & Accessible (WCAG 2.1 AA)**: Supports **English**, **हिन्दी**, **தமிழ்**, **తెలుగు**, **मराठी**, and **മലയാളം** using one fixed **Semi-Detailed** explanation style (short action + reason + verified impact line per item, ~120–150 word chat answers, vulnerable advice first), honest `rule_fallback` notices across all 6 languages if live AI is unavailable, icon + text + color AQI indicators, and resilient Service Worker shell caching (`/` + `/manifest.webmanifest`, never caching `/api/*`).
 
 ---
 
@@ -59,15 +62,15 @@ flowchart LR
 | `ml` | മലയാളം | `ml-IN` | `NotoSansMalayalam-Regular.ttf` |
 
 - **Font License**: All bundled Noto Sans fonts in `backend/app/data/fonts/` are licensed under the **SIL Open Font License 1.1** ([OFL.txt](backend/app/data/fonts/OFL.txt)).
-- **Complex Text Shaping**: The Dockerfile installs `libraqm0`, `libfribidi0`, and `libharfbuzz0b` so Pillow uses `ImageFont.Layout.RAQM` for Indic conjunct shaping in Linux/Docker containers (with `BASIC` fallback on hosts without `libraqm`).
-- **Voice Notes**: Browsers and OSes frequently omit built-in TTS voices for Tamil, Telugu, Marathi, and Malayalam; when missing, BreatheRoute automatically falls back to `/api/v1/voice/speak` (requiring a live `GEMINI_API_KEY`).
+- **Complex Text Shaping**: The [Dockerfile](Dockerfile) installs `libraqm0`, `libfribidi0`, and `libharfbuzz0b` so Pillow uses `ImageFont.Layout.RAQM` for Indic conjunct shaping in Linux/Docker containers (with `BASIC` fallback on hosts without `libraqm`).
+- **Voice Notes**: Desktop browsers frequently lack built-in OS voices for Tamil, Telugu, Marathi, and Malayalam; when missing, BreatheRoute automatically calls `/api/v1/voice/speak` (`max_length=5000`), trying Gemini TTS and falling back cleanly to `gTTS` (`audio/mpeg`) when online (`DEMO_MODE=false`).
 
 ### How to Add Another Language
 
 1. Add the ISO code to `Language` in `backend/app/models/profile.py` and add its localized disclaimer, emergency escalation, prompts, and card strings in `backend/app/core/config.py`, `backend/app/llm/safety.py`, `backend/app/llm/prompts.py`, `backend/app/llm/client.py`, `backend/app/services/voice.py`, and `backend/app/services/card.py`.
 2. Add the script's OFL Noto font to `backend/app/data/fonts/` and map it in `card.py` (`_FONT_FILE_BY_LANG`) and `frontend/src/styles.css` (`@font-face`).
 3. Create `frontend/src/i18n/<code>.json` matching `en.json` keys and register it in `frontend/src/i18n/index.ts`, `frontend/src/types/api.ts`, and `frontend/src/services/speech.ts`.
-4. Add Q&A cases to `evals/golden_qa.json` and run `pytest`, `vitest`, and `python evals/run_eval.py --mock`.
+4. Add Q&A cases to [golden_qa.json](evals/golden_qa.json) and run `pytest`, `vitest`, and `python evals/run_eval.py --mock`.
 
 ---
 
@@ -97,38 +100,45 @@ Open `http://127.0.0.1:8000`.
 docker build -t breatheroute .
 docker run --rm -p 8000:8000 --env-file .env.example breatheroute
 ```
+(`Dockerfile` binds dynamically to `${PORT:-8000}` for Render and container PaaS hosting.)
 
 ---
 
 ## Environment Variables
 
-Copy `.env.example` to `.env` to enable live APIs:
+Copy [.env.example](.env.example) to `.env` to enable live APIs:
 
 | Variable | Default | Purpose |
 | :--- | :--- | :--- |
-| `DEMO_MODE` | `true` | Set `false` with `GEMINI_API_KEY` to use live Gemini models |
-| `GEMINI_API_KEY` | empty | Google AI Studio API key for Gemini (`google-genai`) |
-| `GEMINI_MODEL` | `gemini-3.8-flash` | Primary structured output, tool calling, streaming & vision model |
+| `APP_ENV` | `development` | Environment label exposed on `/health` (`development` / `test` / `production`) |
+| `DEMO_MODE` | `true` | Set `false` with `GEMINI_API_KEY` to use live Gemini models & `gTTS` fallback |
+| `LOG_LEVEL` | `INFO` | Application JSON logging verbosity |
+| `GEMINI_API_KEY` | empty | Google Gemini API key (`google-genai`; kept secret in `.env`, never committed) |
+| `GEMINI_MODEL` | `gemini-3.1-flash-lite-preview` | Primary chat, structured plan, tool calling & vision model (with runtime fallback chain) |
 | `GEMINI_EMBEDDING_MODEL` | `gemini-embedding-001` | Multilingual embeddings for curated KB RAG index |
-| `GEMINI_IMAGE_MODEL` | `imagen-3.0-generate-002` | Optional card illustration generation (Pillow fallback included) |
+| `GEMINI_IMAGE_MODEL` | `imagen-3.0-generate-002` | Optional card illustration generation (Noto PNG fallback included) |
+| `GEMINI_JUDGE_MODEL` | `gemini-3.1-flash-lite-preview` | Live `--live` evaluation judge model |
 | `WAQI_API_KEY` | empty | Primary live AQI provider token |
 | `OPENAQ_API_KEY` | empty | Secondary fallback AQI provider key |
-| `ENABLE_SEARCH_GROUNDING` | `true` | Enables Google Search grounding for live GRAP/school advisories |
-| `ENABLE_CONTEXT_CACHING` | `true` | Enables Gemini explicit context cache for static KB/system prompt |
+| `ENABLE_SEARCH_GROUNDING` | `true` | Enables Google Search grounding; auto-retried without search if key quota/tier rejects it |
+| `ENABLE_CONTEXT_CACHING` | `true` | Enables explicit Gemini context cache; auto-skipped with cooldown if key tier quota is 0 |
 | `RATE_LIMIT_PER_MINUTE` | `60` | Per-IP sliding-window limit on `/api/*` |
-| `CORS_ORIGINS` | localhost origins | Strict CORS origin allowlist |
+| `CORS_ORIGINS` | localhost + Render URL | Strict CORS origin allowlist (`http://localhost:*`, `http://127.0.0.1:*`, `https://breatheroute.onrender.com`) |
+| `AQI_CACHE_TTL_SECONDS` | `900` | In-memory AQI TTL cache duration |
+| `PLAN_CACHE_TTL_SECONDS` | `1800` | In-memory Daily Plan TTL cache duration |
 
 ---
 
 ## Testing, Linting, Evals & Audit
 
 ```bash
-make test           # pytest + >=80% coverage check on backend/app/services
-make lint           # ruff + black --check + mypy --strict
-make eval           # runs evals/run_eval.py --mock across Q&A and 6-language plan cases
-make eval-live      # manual run against live Gemini API
-make audit          # pip-audit dependency vulnerability scan
-make frontend-test  # Vitest component & storage tests
+make test                                              # pytest + >=80% coverage check on backend/app/services
+make lint                                              # ruff + black --check + mypy --strict
+make eval                                              # evals/run_eval.py --mock (Q&A + 6-lang plans + Vayu no-AQI)
+make eval-live                                         # manual evaluation against live Gemini API
+make audit                                             # pip-audit -r requirements.txt
+cd frontend && npx tsc --noEmit && npx vitest --run    # TypeScript check + Vitest unit/component tests
+cd frontend && npm run build && npm audit --omit=dev   # Production bundle + runtime dependency audit
 ```
 
 ---
@@ -136,18 +146,18 @@ make frontend-test  # Vitest component & storage tests
 ## Complexity & Efficiency Notes
 
 - **Startup RAG Index Build**: $O(N \cdot d)$ time and $O(N \cdot d)$ memory once during FastAPI lifespan for $N$ curated KB chunks of dimension $d = 256$.
-- **RAG Retrieval**: $O(N \cdot d)$ dense dot product via FAISS `IndexFlatIP` (or NumPy fallback) + $O(|Q|)$ token overlap per query.
+- **RAG Retrieval**: $O(N \cdot d)$ dense dot product via FAISS `IndexFlatIP` (or NumPy fallback) + $O(|Q|)$ token overlap per query, with Delhi GRAP chunk filtering for non-NCR cities.
 - **TTL Caches (AQI 15m, Plans 30m)**: Bounded `OrderedDict` LRU + TTL gives $O(1)$ lookups and bounded memory (`max_entries`).
-- **Impact Calculator & Purifier Sizer**: $O(1)$ hash lookup in `emission_factors.json` and constant-time arithmetic.
+- **Impact Calculator & Purifier Sizer**: $O(1)$ hash lookup in [emission_factors.json](backend/app/data/emission_factors.json) and constant-time arithmetic.
 - **Image Sanitization**: $O(W \cdot H)$ in-memory Pillow resize (max `1024px`) and pixel copy to strip EXIF/GPS before LLM upload.
 
 ---
 
 ## Known Limitations
 
-- **Live Advisories in Demo Mode**: Without `GEMINI_API_KEY`, Search grounding links point to official CAQM reference portals rather than live scraped school-closure bulletins.
-- **Forecast Horizon**: 7-day forecasts project winter diurnal dispersion trends anchored to current station AQI rather than a meteorological WRF-Chem dispersion model.
-- **UI, Vayu & LLM Translations**: Initial drafts for UI text, **Vayu** button/suggested question labels, and mock/LLM outputs in Hindi, Tamil, Telugu, Marathi, and Malayalam should be reviewed by native speakers before public release.
-- **Browser Voice & Hindi/Regional TTS Variance**: Client-side STT/TTS depends on OS and browser voice packs (`voiceschanged`). Browsers often lack installed voices for Tamil, Telugu, Marathi, and Malayalam (and sometimes Hindi); in those cases, BreatheRoute falls back to `/api/v1/voice/speak` (which requires a live `GEMINI_API_KEY` for cloud audio synthesis) or displays a localized unavailable notice rather than reading Indic text with a wrong-language voice.
-- **Offline Multilingual RAG**: When offline/mocked, `HashingEmbedder` relies on curated keyword anchors (`_INDIC_QUERY_ANCHORS` in `rag.py`) to map Indic queries onto the English KB; full semantic cross-lingual retrieval uses `gemini-embedding-001` in live mode.
+- **Forecast Horizon (Modeled Outlook)**: 7-day forecasts apply winter diurnal dispersion offsets anchored to the station's current AQI rather than a meteorological WRF-Chem dispersion model.
+- **Multilingual Translations**: Initial drafts for UI labels, Vayu quick suggestions, and 6-language fallback templates in Hindi, Tamil, Telugu, Marathi, and Malayalam should be reviewed by native speakers before broad public launch.
+- **Browser Voice & Cloud TTS Fallback**: Client-side SpeechRecognition and `speechSynthesis` depend on OS/browser packs (Chrome on Windows often omits `ta-IN`/`te-IN`/`mr-IN`/`ml-IN` voices). When missing, `/api/v1/voice/speak` uses Gemini TTS and falls back to `gTTS` MP3 (`DEMO_MODE=false`); when `DEMO_MODE=true` (offline/tests), a localized unavailability notice is shown.
+- **Live AI & Search Grounding Dependency**: Live Gemini plan generation, RAG embeddings, and Google Search grounding depend on valid API keys, tier permissions, and active quota (e.g., free-tier keys have limit `0` on explicit context caching and Search grounding). If Gemini returns `429`/`503`/timeout, BreatheRoute gracefully strips optional features or retries candidate models, and if all fail, displays an honest localized notice alongside verified `rule_fallback` guidance.
+- **Frontend Audit Scope**: Runtime dependencies (`npm audit --omit=dev`) report 0 vulnerabilities; any remaining advisories reported by full `npm audit` belong solely to dev/test tooling (`vitest`/`vite`/`esbuild`/`tinypool`) not shipped in `frontend/dist`.
 - **Non-Medical Scope**: Guidance follows CPCB/WHO public health bands and cannot diagnose respiratory illness or adjust prescribed medications.

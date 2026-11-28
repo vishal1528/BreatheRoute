@@ -121,6 +121,62 @@ describe("6-Language Speech Locale & Fallback Behavior", () => {
     expect(findVoiceForLocale(voices, "ml-IN")).toBeNull();
   });
 
+  it("plays backend audio/mpeg base64 payload for Tamil when browser lacks local voice", async () => {
+    const playSpy = vi.fn().mockResolvedValue(undefined);
+    const pauseSpy = vi.fn();
+    let createdSrc = "";
+
+    vi.stubGlobal("speechSynthesis", {
+      getVoices: () => [{ lang: "en-IN", name: "English Only" } as SpeechSynthesisVoice],
+      speak: vi.fn(),
+      cancel: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+    vi.stubGlobal(
+      "Audio",
+      function (this: Record<string, unknown>, src: string) {
+        createdSrc = src;
+        this.play = playSpy;
+        this.pause = pauseSpy;
+      }
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          audio_base64: "SUQzZmFrZW1wMw==",
+          mime_type: "audio/mpeg",
+          use_browser_tts: false,
+          language: "ta",
+          text: "வணக்கம்",
+          unavailable_reason: null,
+          generation_mode: "gtts",
+        }),
+      })
+    );
+
+    const onStart = vi.fn();
+    const onUnavailable = vi.fn();
+    await speakTextSmart({
+      text: "வணக்கம்",
+      language: "ta",
+      unavailableMessage: "Voice unavailable",
+      onStart,
+      onEnd: vi.fn(),
+      onUnavailable,
+    });
+
+    expect(createdSrc).toBe("data:audio/mpeg;base64,SUQzZmFrZW1wMw==");
+    expect(onStart).toHaveBeenCalledTimes(1);
+    expect(playSpy).toHaveBeenCalledTimes(1);
+    expect(onUnavailable).not.toHaveBeenCalled();
+
+    stopAllSpeech();
+    expect(pauseSpy).toHaveBeenCalledTimes(1);
+  });
+
   it("sets SpeechRecognition.lang for all 6 languages and sends language_hint to /voice/transcribe", async () => {
     let capturedLang = "";
     vi.stubGlobal(

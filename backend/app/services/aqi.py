@@ -55,6 +55,16 @@ _CITY_NAME_ALIASES: dict[str, str] = {
     "calcutta": "kolkata",
 }
 
+_PROVIDER_QUERY_ALIASES: dict[str, str] = {
+    "delhi-ncr": "delhi",
+    "ncr": "delhi",
+    "new delhi": "delhi",
+    "gurgaon": "gurugram",
+    "bangalore": "bengaluru",
+    "bombay": "mumbai",
+    "calcutta": "kolkata",
+}
+
 _CPCB_BANDS: tuple[tuple[int, AQIBand, str, str, str], ...] = (
     (
         50,
@@ -635,7 +645,15 @@ class AQIService:
         """Resolve AQI using WAQI -> OpenAQ -> 15-min TTL cache -> demo fallback."""
         clean_query = sanitize_user_text(query, max_length=100) if query else None
         pin_match = self.resolve_pin_query(clean_query) if clean_query else None
-        provider_query = pin_match[1] if pin_match else clean_query
+        provider_query = (
+            pin_match[1]
+            if pin_match
+            else (
+                _PROVIDER_QUERY_ALIASES.get(clean_query.lower(), clean_query)
+                if clean_query
+                else None
+            )
+        )
         resolved_pin = pin_match[2] if pin_match else None
         demo_key = pin_match[0] if pin_match else None
 

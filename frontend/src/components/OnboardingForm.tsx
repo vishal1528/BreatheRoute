@@ -48,7 +48,7 @@ export function OnboardingForm({
       <h2 id="profile-heading" style={{ marginTop: 0 }}>
         {t.profile.heading}
       </h2>
-      <p style={{ marginTop: 0, color: "var(--muted)" }}>{t.profile.sub}</p>
+      <p style={{ marginTop: 0, color: "var(--theme-muted)" }}>{t.profile.sub}</p>
 
       <div style={{ marginBottom: "1rem" }}>
         <div style={{ fontWeight: 700, marginBottom: "0.35rem" }}>{t.profile.membersLabel}</div>
