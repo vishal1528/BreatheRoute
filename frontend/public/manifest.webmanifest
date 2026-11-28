@@ -1,0 +1,10 @@
+{
+  "name": "BreatheRoute",
+  "short_name": "BreatheRoute",
+  "description": "BreatheRoute: plan your family's cleaner-air day.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f4f7f5",
+  "theme_color": "#0f5132",
+  "icons": []
+}

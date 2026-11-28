@@ -1,0 +1,32 @@
+.PHONY: run test lint eval audit frontend-build frontend-test clean
+
+PYTHON := $(shell if [ -x .venv/bin/python ]; then echo .venv/bin/python; elif [ -x .venv/Scripts/python.exe ]; then echo .venv/Scripts/python.exe; else echo python; fi)
+
+run:
+	$(PYTHON) -m uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port 8000 --reload
+
+test:
+	$(PYTHON) -m pytest --cov=backend/app/services --cov-report=term-missing
+
+lint:
+	$(PYTHON) -m ruff check backend tests evals
+	$(PYTHON) -m black --check backend tests evals
+	$(PYTHON) -m mypy backend/app
+
+eval:
+	$(PYTHON) evals/run_eval.py --mock
+
+eval-live:
+	$(PYTHON) evals/run_eval.py --live
+
+audit:
+	$(PYTHON) -m pip_audit -r requirements.txt
+
+frontend-build:
+	cd frontend && npm ci && npm run build
+
+frontend-test:
+	cd frontend && npm test -- --run
+
+clean:
+	rm -rf .pytest_cache .mypy_cache .ruff_cache .coverage htmlcov frontend/dist

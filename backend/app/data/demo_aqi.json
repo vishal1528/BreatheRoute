@@ -1,0 +1,143 @@
+{
+  "default_location": "delhi-ncr",
+  "locations": {
+    "delhi-ncr": {
+      "location_name": "Delhi-NCR (Central Delhi)",
+      "aqi": 348,
+      "pm25": 182.0,
+      "pm10": 310.0,
+      "dominant_pollutant": "PM2.5",
+      "grid_lat": 28.61,
+      "grid_lon": 77.21
+    },
+    "delhi": {
+      "location_name": "Delhi (ITO / Central)",
+      "aqi": 356,
+      "pm25": 191.0,
+      "pm10": 324.0,
+      "dominant_pollutant": "PM2.5",
+      "grid_lat": 28.63,
+      "grid_lon": 77.25
+    },
+    "anand vihar": {
+      "location_name": "Anand Vihar, East Delhi",
+      "aqi": 418,
+      "pm25": 258.0,
+      "pm10": 425.0,
+      "dominant_pollutant": "PM2.5",
+      "grid_lat": 28.65,
+      "grid_lon": 77.31
+    },
+    "rohini": {
+      "location_name": "Rohini, North West Delhi",
+      "aqi": 364,
+      "pm25": 198.0,
+      "pm10": 335.0,
+      "dominant_pollutant": "PM2.5",
+      "grid_lat": 28.73,
+      "grid_lon": 77.12
+    },
+    "dwarka": {
+      "location_name": "Dwarka Sector 8, South West Delhi",
+      "aqi": 312,
+      "pm25": 156.0,
+      "pm10": 278.0,
+      "dominant_pollutant": "PM2.5",
+      "grid_lat": 28.57,
+      "grid_lon": 77.07
+    },
+    "gurugram": {
+      "location_name": "Gurugram, Haryana (NCR)",
+      "aqi": 294,
+      "pm25": 139.0,
+      "pm10": 252.0,
+      "dominant_pollutant": "PM2.5",
+      "grid_lat": 28.46,
+      "grid_lon": 77.03
+    },
+    "noida": {
+      "location_name": "Noida Sector 62, UP (NCR)",
+      "aqi": 332,
+      "pm25": 171.0,
+      "pm10": 296.0,
+      "dominant_pollutant": "PM2.5",
+      "grid_lat": 28.62,
+      "grid_lon": 77.36
+    },
+    "ghaziabad": {
+      "location_name": "Ghaziabad, UP (NCR)",
+      "aqi": 382,
+      "pm25": 216.0,
+      "pm10": 362.0,
+      "dominant_pollutant": "PM2.5",
+      "grid_lat": 28.67,
+      "grid_lon": 77.45
+    },
+    "faridabad": {
+      "location_name": "Faridabad, Haryana (NCR)",
+      "aqi": 305,
+      "pm25": 148.0,
+      "pm10": 265.0,
+      "dominant_pollutant": "PM2.5",
+      "grid_lat": 28.41,
+      "grid_lon": 77.31
+    },
+    "mumbai": {
+      "location_name": "Mumbai (Bandra-Kurla Complex)",
+      "aqi": 142,
+      "pm25": 68.0,
+      "pm10": 136.0,
+      "dominant_pollutant": "PM10",
+      "grid_lat": 19.07,
+      "grid_lon": 72.87
+    },
+    "bengaluru": {
+      "location_name": "Bengaluru (BTM Layout)",
+      "aqi": 78,
+      "pm25": 31.0,
+      "pm10": 69.0,
+      "dominant_pollutant": "PM10",
+      "grid_lat": 12.91,
+      "grid_lon": 77.61
+    },
+    "kolkata": {
+      "location_name": "Kolkata (Victoria / Central)",
+      "aqi": 224,
+      "pm25": 102.0,
+      "pm10": 188.0,
+      "dominant_pollutant": "PM2.5",
+      "grid_lat": 22.55,
+      "grid_lon": 88.34
+    },
+    "lucknow": {
+      "location_name": "Lucknow (Gomti Nagar)",
+      "aqi": 286,
+      "pm25": 134.0,
+      "pm10": 244.0,
+      "dominant_pollutant": "PM2.5",
+      "grid_lat": 26.85,
+      "grid_lon": 80.99
+    },
+    "london": {
+      "location_name": "London (Marylebone Road)",
+      "aqi": 48,
+      "pm25": 14.0,
+      "pm10": 26.0,
+      "dominant_pollutant": "PM2.5",
+      "grid_lat": 51.52,
+      "grid_lon": -0.15
+    }
+  },
+  "pin_aliases": {
+    "110001": "delhi",
+    "110085": "rohini",
+    "110075": "dwarka",
+    "110092": "anand vihar",
+    "122001": "gurugram",
+    "201301": "noida",
+    "201001": "ghaziabad",
+    "121001": "faridabad",
+    "400051": "mumbai",
+    "560076": "bengaluru"
+  }
+}

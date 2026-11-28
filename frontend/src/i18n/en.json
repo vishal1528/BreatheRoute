@@ -1,0 +1,199 @@
+{
+  "appName": "BreatheRoute",
+  "tagline": "BreatheRoute: plan your family's cleaner-air day.",
+  "heroPrompt": "What should my family do today, and what difference will it make?",
+  "privacyBadge": "No login required · Profile saved only in your browser · GPS rounded to ~1 km",
+  "skipToMain": "Skip to main content",
+  "offlineNotice": "You are offline — showing your last saved Clean Air Plan and theme from this device.",
+  "steps": {
+    "location": "1. Location & AQI",
+    "profile": "2. Family Profile",
+    "plan": "3. Today's Clean Air Plan"
+  },
+  "controls": {
+    "language": "Language",
+    "langEn": "English",
+    "langHi": "हिन्दी",
+    "langTa": "தமிழ்",
+    "langTe": "తెలుగు",
+    "langMr": "मराठी",
+    "langMl": "മലയാളം"
+  },
+  "location": {
+    "heading": "Where is your family today?",
+    "sub": "Enter any city, area, or Indian PIN code — or use coarse GPS.",
+    "placeholder": "e.g., Rohini, Gurugram, 110001, Mumbai...",
+    "checkBtn": "Check Air",
+    "gpsBtn": "Use Coarse Location",
+    "nextBtn": "Continue to 60s Family Setup →",
+    "unavailableTitle": "Live or cached air-quality data is currently unavailable.",
+    "unavailableHint": "Retry checking live stations or choose another city or PIN code above.",
+    "retryBtn": "Retry",
+    "pickDifferentBtn": "Pick a Different Location",
+    "invalidPin": "Please enter a valid 6-digit Indian PIN code (e.g., 110059) or a city or area name.",
+    "networkError": "Could not reach the air-quality service right now. Check your connection or local server and tap Retry.",
+    "timeoutError": "The air-quality lookup timed out. Please tap Retry or pick a different location.",
+    "failedForPrefix": "Could not load air quality for",
+    "lastCheckedPrefix": "Last checked location:",
+    "gpsUnavailable": "Geolocation is unavailable in this browser; enter a city or PIN code instead.",
+    "gpsDenied": "Location permission denied; enter your city or PIN code above.",
+    "useOtherTemplate": "Use {location} instead",
+    "quickCities": ["Delhi-NCR", "Anand Vihar", "Rohini", "Gurugram", "Noida", "Mumbai"]
+  },
+  "aqi": {
+    "sourceLabel": "Source",
+    "pm25": "PM2.5",
+    "pm10": "PM10",
+    "dominant": "Main pollutant",
+    "liveBadge": "Live Reading",
+    "demoBadge": "Demo only · Not live",
+    "estimatedPrefix": "Showing saved/cached reading from",
+    "demoPrefix": "Demo data (not live) · Snapshot from",
+    "retryBtn": "Retry",
+    "sources": {
+      "waqi": "Live (WAQI)",
+      "openaq": "Live (OpenAQ)",
+      "cache": "Cached reading",
+      "local_cache": "Saved reading",
+      "demo": "Demo data"
+    }
+  },
+  "profile": {
+    "heading": "Quick 60-Second Household Profile",
+    "sub": "Stored strictly in your browser (localStorage) — zero server accounts or PII.",
+    "membersLabel": "Who needs extra clean-air priority?",
+    "members": {
+      "kids": "Kids (<12 yrs)",
+      "elderly": "Elderly (60+)",
+      "asthma_sensitive": "Asthma / Sensitive lungs",
+      "pets": "Pets"
+    },
+    "commuteLabel": "Primary daily commute",
+    "commute": {
+      "metro_bus": "Metro / Bus",
+      "car": "Car",
+      "two_wheeler": "Two-wheeler",
+      "walk_cycle": "Walk / Cycle",
+      "work_from_home": "Work from home"
+    },
+    "homeLabel": "Home type",
+    "home": {
+      "apartment": "Apartment / Flat",
+      "independent_house": "Independent house"
+    },
+    "cookingLabel": "Cooking fuel",
+    "cooking": {
+      "lpg": "LPG Gas",
+      "induction": "Electric Induction",
+      "biomass": "Wood / Biomass / Coal"
+    },
+    "budgetLabel": "Budget level for upgrades",
+    "budget": {
+      "low": "Low / Zero-cost first",
+      "medium": "Balanced",
+      "high": "Full HEPA options"
+    },
+    "roomAreaLabel": "Main bedroom / living room area (sq ft)",
+    "backBtn": "← Back",
+    "generateBtn": "Build Today's Clean Air Plan →"
+  },
+  "tabs": {
+    "today": "Today's Plan",
+    "weekly": "7-Day Planner",
+    "vision": "Room / Sky Check"
+  },
+  "plan": {
+    "impactHeader": "Your Combined Daily Impact",
+    "exposureLabel": "Estimated personal PM2.5 exposure drop",
+    "co2Label": "Weekly CO2 saved if alternatives followed",
+    "routineTitle": "Today's Low-Emission Routine",
+    "hacksTitle": "Indoor Air Hacks (Ranked by Cost)",
+    "alternativesTitle": "Sustainable & Community Alternatives",
+    "purifierTitle": "HEPA Purifier Sizing (Based on Your Room)",
+    "cadrLabel": "Recommended CADR",
+    "shareBtn": "Share / Print Community Clean Air Plan",
+    "readAloudBtn": "Read Plan Aloud",
+    "stopReadBtn": "Stop Reading",
+    "cachedBadge": "Fast Cached Plan",
+    "priorityTag": "Priority for kids/elderly/asthma",
+    "communityTag": "Community / RWA Action",
+    "tierFree": "FREE",
+    "tierLow": "LOW COST",
+    "tierHigher": "HIGHER COST",
+    "kbRefsTitle": "Curated Knowledge References",
+    "advisoriesTitle": "Live Advisory Links (Separated from Curated KB)"
+  },
+  "weekly": {
+    "heading": "7-Day Agentic Clean Air Planner",
+    "sub": "Breaks your week into forecast lookup, routine windows, commute shifts, and impact.",
+    "loadBtn": "Generate 7-Day Plan",
+    "plannerStepsTitle": "Agentic Tool Steps Executed"
+  },
+  "chat": {
+    "heading": "Ask BreatheRoute Anything",
+    "placeholder": "e.g., Is it safe for my 6-year-old to play outside? Which mask should I buy?",
+    "sendBtn": "Ask",
+    "stopBtn": "Stop",
+    "voiceBtn": "Voice Input",
+    "listening": "Listening...",
+    "readReplyBtn": "Read Answer Aloud",
+    "stopReplyBtn": "Stop Audio",
+    "webToggle": "Include web search for latest GRAP / school closures",
+    "kbCitations": "Curated Knowledge Base Citations (CPCB / WHO / EPA)",
+    "searchCitations": "Web Search Advisories (External Sources)",
+    "emergencyBanner": "Urgent Warning: Severe breathing symptoms need immediate doctor or hospital care.",
+    "suggestions": [
+      "Is it safe for my 6-year-old to play outside?",
+      "Which mask should I buy?",
+      "What HEPA purifier CADR do I need?",
+      "Are there GRAP school closures today?"
+    ]
+  },
+  "voice": {
+    "voiceUnavailable": "Voice playback is not available on this device.",
+    "ttsUnavailable": "Voice input/playback is unavailable on this device."
+  },
+  "vision": {
+    "heading": "Photo Check: Room, Window, Kitchen, or Sky",
+    "privacyNote": "EXIF & GPS metadata are stripped automatically; photos are analyzed in memory and NEVER stored.",
+    "notePlaceholder": "Optional note (e.g., bedroom window gap, kitchen stove, morning sky)...",
+    "uploadBtn": "Analyze Photo",
+    "analyzing": "Inspecting safely...",
+    "exifBadge": "EXIF Stripped · Zero Storage"
+  },
+  "share": {
+    "title": "Shareable Household / Society Clean Air Plan",
+    "printBtn": "Print / Save 1-Page PDF",
+    "copyWaBtn": "Copy WhatsApp Summary",
+    "copied": "Copied for WhatsApp!",
+    "downloadCardBtn": "Download Shareable Card Image",
+    "generatingCard": "Rendering Card...",
+    "closeBtn": "Close"
+  },
+  "vayu": {
+    "askButton": "Ask Vayu",
+    "title": "Vayu — BreatheRoute Guide",
+    "clearBtn": "Clear chat",
+    "closeBtn": "Close",
+    "intro": "Hi, I am Vayu, the BreatheRoute guide. Ask about air quality or tap a quick question below.",
+    "noAqiNotice": "No valid AQI reading for this location right now — answering general questions only.",
+    "aqiContextPrefix": "Active context:",
+    "emptyHistory": "Your Vayu conversation stays open cleanly across all steps and tabs.",
+    "stepNames": {
+      "location": "Location & AQI",
+      "profile": "Family Profile",
+      "plan": "Clean Air Plan",
+      "weekly": "7-Day Planner",
+      "vision": "Photo Check",
+      "share": "Share Plan"
+    },
+    "suggestions": {
+      "step1a": "What does today's AQI mean for my family?",
+      "step1b": "Is it safe for my child to play outside today?",
+      "step2a": "Which mask should I buy and how do I wear it?",
+      "step2b": "What size air purifier do I need for my room?",
+      "step3a": "Explain my plan in simple words.",
+      "step3b": "What is the easiest thing I can do today to breathe cleaner air?"
+    }
+  }
+}

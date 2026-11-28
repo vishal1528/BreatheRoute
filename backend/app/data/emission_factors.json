@@ -1,0 +1,140 @@
+{
+  "metadata": {
+    "version": "1.0.0",
+    "note": "Transparent deterministic impact factors used by BreatheRoute. The LLM explains these calculated numbers and never invents figures."
+  },
+  "actions": {
+    "avoid_peak_outdoor_morning": {
+      "label": "Shift outdoor errands/exercise away from 06:00-09:00 winter peak",
+      "exposure_reduction_pct": 28.0,
+      "co2_saved_kg_per_week": 0.0,
+      "pm25_saved_grams_per_week": 0.0,
+      "assumption": "Avoids 45-60 min morning inversion peak when Delhi-NCR PM2.5 averages ~35-45% above afternoon baseline.",
+      "source_reference": "CPCB Continuous Ambient Air Quality Monitoring diurnal winter profile; WHO 2021 AQG"
+    },
+    "indoor_ventilation_timing": {
+      "label": "Ventilate only during 13:00-16:00 and seal door/window gaps at night",
+      "exposure_reduction_pct": 22.0,
+      "co2_saved_kg_per_week": 0.0,
+      "pm25_saved_grams_per_week": 0.0,
+      "assumption": "Reduces indoor-to-outdoor infiltration ratio from ~0.75 to ~0.55 during high-smog night/morning hours.",
+      "source_reference": "US EPA Indoor Air Quality & Infiltration Guidance; IIT Delhi indoor PM2.5 studies"
+    },
+    "wet_mopping_no_incense": {
+      "label": "Use damp mopping instead of dry sweeping and avoid incense/coils indoors",
+      "exposure_reduction_pct": 18.0,
+      "co2_saved_kg_per_week": 0.1,
+      "pm25_saved_grams_per_week": 2.4,
+      "assumption": "Eliminates resuspension of settled floor dust and indoor combustion spikes from 1 incense stick/coil per day.",
+      "source_reference": "TERI & IIT Kanpur Indoor Biomass/Incense PM Characterization; WHO Indoor AQG"
+    },
+    "n95_ffp2_outdoor": {
+      "label": "Wear well-fitted N95/FFP2 respirator during outdoor travel",
+      "exposure_reduction_pct": 75.0,
+      "co2_saved_kg_per_week": 0.0,
+      "pm25_saved_grams_per_week": 0.0,
+      "assumption": "Assumes >=94% filter efficiency derated to ~75% effective reduction for typical non-quantitative community facial fit.",
+      "source_reference": "NIOSH N95 / BIS IS 9473 FFP2 filtration standards & field fit studies"
+    },
+    "diy_corsi_rosenthal_filter": {
+      "label": "Run a DIY box-fan + MERV-13/HEPA filter unit in the main bedroom",
+      "exposure_reduction_pct": 52.0,
+      "co2_saved_kg_per_week": 0.0,
+      "pm25_saved_grams_per_week": 0.0,
+      "assumption": "Provides ~3-4 air changes per hour (ACH) in a closed ~150-180 sq ft room.",
+      "source_reference": "US EPA Research on DIY Air Cleaners for Wildfire Smoke & Fine PM"
+    },
+    "hepa_purifier_sized": {
+      "label": "Run a properly sized True HEPA H13 purifier (4-5 ACH)",
+      "exposure_reduction_pct": 68.0,
+      "co2_saved_kg_per_week": 0.0,
+      "pm25_saved_grams_per_week": 0.0,
+      "assumption": "Sized at ~4.8 ACH for room volume with windows shut during severe/very-poor smog.",
+      "source_reference": "US EPA Guide to Air Cleaners in the Home; AHAM AC-1 CADR sizing standard"
+    },
+    "indoor_plants_minor": {
+      "label": "Keep low-maintenance indoor plants (minor supportive aid only)",
+      "exposure_reduction_pct": 2.0,
+      "co2_saved_kg_per_week": 0.05,
+      "pm25_saved_grams_per_week": 0.1,
+      "assumption": "Chamber studies show potted plants provide negligible PM2.5 clearance (<3%) compared to filtration; helpful mainly as greenery.",
+      "source_reference": "Cummings & Waring (2020) Journal of Exposure Science & Environmental Epidemiology"
+    },
+    "metro_or_carpool_commute": {
+      "label": "Switch solo road commute to Metro/bus or 3-person carpool",
+      "exposure_reduction_pct": 30.0,
+      "co2_saved_kg_per_week": 12.6,
+      "pm25_saved_grams_per_week": 1.4,
+      "assumption": "Based on 20 km/day x 5 days/week shifting from solo petrol car (~0.17 kg CO2/km) to urban electric Metro (~0.044 kg CO2/pkm, CEA grid).",
+      "source_reference": "Central Electricity Authority (CEA) India CO2 Baseline; ARAI/CPCB India vehicle emission factors",
+      "by_commute_mode": {
+        "car": {
+          "exposure_reduction_pct": 18.0,
+          "co2_saved_kg_per_week": 12.6,
+          "pm25_saved_grams_per_week": 1.4
+        },
+        "two_wheeler": {
+          "exposure_reduction_pct": 42.0,
+          "co2_saved_kg_per_week": 3.8,
+          "pm25_saved_grams_per_week": 1.1
+        },
+        "walk_cycle": {
+          "exposure_reduction_pct": 48.0,
+          "co2_saved_kg_per_week": 0.0,
+          "pm25_saved_grams_per_week": 0.0
+        },
+        "metro_bus": {
+          "exposure_reduction_pct": 15.0,
+          "co2_saved_kg_per_week": 2.0,
+          "pm25_saved_grams_per_week": 0.3
+        },
+        "work_from_home": {
+          "exposure_reduction_pct": 35.0,
+          "co2_saved_kg_per_week": 8.0,
+          "pm25_saved_grams_per_week": 0.9
+        }
+      }
+    },
+    "switch_biomass_to_induction": {
+      "label": "Cook with electric induction + exhaust instead of biomass or high-flame gas",
+      "exposure_reduction_pct": 55.0,
+      "co2_saved_kg_per_week": 8.4,
+      "pm25_saved_grams_per_week": 18.5,
+      "assumption": "Eliminates indoor biomass smoke or cuts NO2/ultrafine stove bursts during 1.5 hrs/day household cooking.",
+      "source_reference": "WHO Guidelines for Indoor Air Quality: Household Fuel Combustion; CEEW Clean Cooking studies",
+      "by_cooking_fuel": {
+        "biomass": {
+          "exposure_reduction_pct": 65.0,
+          "co2_saved_kg_per_week": 8.4,
+          "pm25_saved_grams_per_week": 18.5
+        },
+        "lpg": {
+          "exposure_reduction_pct": 25.0,
+          "co2_saved_kg_per_week": 2.1,
+          "pm25_saved_grams_per_week": 0.6
+        },
+        "induction": {
+          "exposure_reduction_pct": 10.0,
+          "co2_saved_kg_per_week": 0.5,
+          "pm25_saved_grams_per_week": 0.1
+        }
+      }
+    },
+    "stop_waste_leaf_burning": {
+      "label": "Compost dry leaves and report open garbage burning via Green Delhi / 311",
+      "exposure_reduction_pct": 15.0,
+      "co2_saved_kg_per_week": 7.5,
+      "pm25_saved_grams_per_week": 42.0,
+      "assumption": "Prevents ~5 kg/week of open mixed leaf/waste burning (~8.5 g PM2.5 per kg burned) near residential blocks.",
+      "source_reference": "UNEP/CCAC Open Waste Burning Inventory; CPCB Municipal Solid Waste Rules"
+    },
+    "rwa_dust_control_carpool": {
+      "label": "Organize RWA society carpooling and damp sweeping/water sprinkling",
+      "exposure_reduction_pct": 12.0,
+      "co2_saved_kg_per_week": 18.0,
+      "pm25_saved_grams_per_week": 6.5,
+      "assumption": "Shared 3-household school/office carpool (~150 car-km/week avoided) plus wet sweeping of internal lanes.",
+      "source_reference": "CAQM GRAP Dust Mitigation Guidelines; CPCB Urban Road Dust Studies"
+    }
+  }
+}

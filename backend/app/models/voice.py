@@ -1,0 +1,34 @@
+"""Voice speech-to-text and text-to-speech schemas."""
+
+from __future__ import annotations
+
+from pydantic import BaseModel, Field
+
+from app.models.profile import Language
+
+
+class TranscribeResponse(BaseModel):
+    """Result of transcribing a Hindi/English voice question."""
+
+    transcript: str = Field(..., max_length=500)
+    detected_language: str = Field(default="en", max_length=16)
+    generation_mode: str
+
+
+class SpeakRequest(BaseModel):
+    """Request to read aloud a plan or answer."""
+
+    text: str = Field(..., min_length=1, max_length=1500)
+    language: Language = Language.EN
+
+
+class SpeakResponse(BaseModel):
+    """Audio payload or graceful instruction to use browser Web Speech API."""
+
+    audio_base64: str | None = None
+    mime_type: str = "audio/wav"
+    use_browser_tts: bool = True
+    language: Language = Language.EN
+    text: str
+    unavailable_reason: str | None = None
+    generation_mode: str

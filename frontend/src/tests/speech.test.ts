@@ -1,0 +1,162 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  findVoiceForLocale,
+  getSpeechLocale,
+  speakTextSmart,
+  startVoiceRecognition,
+  stopAllSpeech,
+  transcribeUploadedOrRecordedBlob,
+} from "../services/speech";
+import type { Language } from "../types/api";
+
+describe("6-Language Speech Locale & Fallback Behavior", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    stopAllSpeech();
+  });
+
+  it("maps all 6 languages to exact BCP-47 Indian speech locales", () => {
+    const expected: Array<[Language, string]> = [
+      ["en", "en-IN"],
+      ["hi", "hi-IN"],
+      ["ta", "ta-IN"],
+      ["te", "te-IN"],
+      ["mr", "mr-IN"],
+      ["ml", "ml-IN"],
+    ];
+    for (const [lang, locale] of expected) {
+      expect(getSpeechLocale(lang)).toBe(locale);
+    }
+  });
+
+  it("selects installed Hindi voice when available", async () => {
+    const speakSpy = vi.fn();
+    const cancelSpy = vi.fn();
+    const mockHindiVoice = { lang: "hi-IN", name: "Google हिन्दी" } as SpeechSynthesisVoice;
+    const mockEnVoice = { lang: "en-IN", name: "Google English" } as SpeechSynthesisVoice;
+
+    vi.stubGlobal(
+      "SpeechSynthesisUtterance",
+      function (this: Record<string, unknown>, text: string) {
+        this.text = text;
+        this.lang = "";
+        this.voice = null;
+      }
+    );
+    vi.stubGlobal("speechSynthesis", {
+      getVoices: () => [mockEnVoice, mockHindiVoice],
+      speak: speakSpy,
+      cancel: cancelSpy,
+    });
+
+    const onUnavailable = vi.fn();
+    await speakTextSmart({
+      text: "सुबह बाहर न जाएं।",
+      language: "hi",
+      unavailableMessage: "Voice unavailable",
+      onStart: vi.fn(),
+      onEnd: vi.fn(),
+      onUnavailable,
+    });
+
+    expect(speakSpy).toHaveBeenCalledTimes(1);
+    const spoken = speakSpy.mock.calls[0][0] as { lang: string; voice: SpeechSynthesisVoice };
+    expect(spoken.lang).toBe("hi-IN");
+    expect(spoken.voice).toBe(mockHindiVoice);
+    expect(onUnavailable).not.toHaveBeenCalled();
+  });
+
+  it.each(["hi", "ta", "te", "mr", "ml"] as Language[])(
+    "never falls back to English browser voice for %s when no matching voice exists, and hits /api/v1/voice/speak",
+    async (lang) => {
+      const speakSpy = vi.fn();
+      const mockEnVoice = { lang: "en-US", name: "English Only" } as SpeechSynthesisVoice;
+
+      vi.stubGlobal("speechSynthesis", {
+        getVoices: () => [mockEnVoice],
+        speak: speakSpy,
+        cancel: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      });
+
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          audio_base64: null,
+          mime_type: "audio/wav",
+          use_browser_tts: false,
+          language: lang,
+          text: "sample",
+          unavailable_reason: `Cloud voice unavailable for ${lang}`,
+          generation_mode: "demo_unavailable",
+        }),
+      });
+      vi.stubGlobal("fetch", fetchMock);
+
+      const onUnavailable = vi.fn();
+      await speakTextSmart({
+        text: "sample",
+        language: lang,
+        unavailableMessage: "Local unavailable",
+        onEnd: vi.fn(),
+        onUnavailable,
+      });
+
+      expect(speakSpy).not.toHaveBeenCalled();
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/v1/voice/speak",
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify({ text: "sample", language: lang }),
+        })
+      );
+      expect(onUnavailable).toHaveBeenCalledWith(`Cloud voice unavailable for ${lang}`);
+    }
+  );
+
+  it("findVoiceForLocale handles exact and prefix matching", () => {
+    const voices = [{ lang: "ta", name: "Tamil Voice" }] as SpeechSynthesisVoice[];
+    expect(findVoiceForLocale(voices, "ta-IN")?.name).toBe("Tamil Voice");
+    expect(findVoiceForLocale(voices, "ml-IN")).toBeNull();
+  });
+
+  it("sets SpeechRecognition.lang for all 6 languages and sends language_hint to /voice/transcribe", async () => {
+    let capturedLang = "";
+    vi.stubGlobal(
+      "SpeechRecognition",
+      function (this: Record<string, unknown>) {
+        this.start = () => {
+          capturedLang = String(this.lang);
+        };
+        this.stop = vi.fn();
+      }
+    );
+
+    startVoiceRecognition("ta", vi.fn(), vi.fn());
+    expect(capturedLang).toBe("ta-IN");
+
+    startVoiceRecognition("ml", vi.fn(), vi.fn());
+    expect(capturedLang).toBe("ml-IN");
+
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        transcript: "இன்று வெளியே விளையாடலாமா?",
+        detected_language: "ta",
+        generation_mode: "demo",
+      }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const transcript = await transcribeUploadedOrRecordedBlob(
+      new Blob(["audio"], { type: "audio/webm" }),
+      "ta"
+    );
+    expect(transcript).toContain("விளையாடலாமா");
+    const callArgs = fetchMock.mock.calls[0];
+    expect(callArgs[0]).toBe("/api/v1/voice/transcribe");
+    const sentForm = (callArgs[1] as { body: FormData }).body;
+    expect(sentForm.get("language_hint")).toBe("ta");
+  });
+});

@@ -1,0 +1,292 @@
+import { useEffect, useState } from "react";
+import type { TranslationDict } from "../i18n";
+import { onSpeechStopped, speakTextSmart, stopAllSpeech } from "../services/speech";
+import type { CostTier, DailyPlanResponse, Language } from "../types/api";
+import { AQIBanner } from "./AQIBanner";
+
+interface DailyPlanViewProps {
+  plan: DailyPlanResponse;
+  language: Language;
+  t: TranslationDict;
+  onOpenShare: () => void;
+  onRetryAqi?: () => void;
+}
+
+export function DailyPlanView({
+  plan,
+  language,
+  t,
+  onOpenShare,
+  onRetryAqi,
+}: DailyPlanViewProps) {
+  const [speaking, setSpeaking] = useState(false);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setVoiceError(null);
+    return onSpeechStopped(() => setSpeaking(false));
+  }, [language]);
+
+  const tierLabel = (tier: CostTier) => {
+    if (tier === "free") return t.plan.tierFree;
+    if (tier === "low") return t.plan.tierLow;
+    return t.plan.tierHigher;
+  };
+
+  const handleToggleSpeech = async () => {
+    if (speaking) {
+      stopAllSpeech();
+      setSpeaking(false);
+      return;
+    }
+    setVoiceError(null);
+    const text = [
+      plan.headline,
+      plan.vulnerable_alert || "",
+      ...plan.routine.map(
+        (r) =>
+          `${r.time_window}. ${r.title}. ${r.guidance}${
+            r.impact?.summary_line ? ` ${r.impact.summary_line}` : ""
+          }`
+      ),
+      ...plan.indoor_hacks
+        .slice(0, 3)
+        .map(
+          (h) =>
+            `${h.title}. ${h.steps}${h.impact?.summary_line ? ` ${h.impact.summary_line}` : ""}`
+        ),
+    ]
+      .filter(Boolean)
+      .join(" ");
+
+    await speakTextSmart({
+      text,
+      language,
+      unavailableMessage: t.voice.voiceUnavailable,
+      onStart: () => setSpeaking(true),
+      onEnd: () => setSpeaking(false),
+      onUnavailable: (msg) => {
+        setSpeaking(false);
+        setVoiceError(msg);
+      },
+    });
+  };
+
+  return (
+    <div>
+      <AQIBanner aqi={plan.aqi_data} language={language} t={t} onRetry={onRetryAqi} />
+
+      <div className="card">
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: "0.75rem",
+          }}
+        >
+          <div>
+            <h2 style={{ margin: 0 }}>{plan.headline}</h2>
+            <div className="aqi-meta">
+              <span className="badge">{plan.generation_mode.toUpperCase()}</span>
+              {plan.cache_hit && <span className="badge">{t.plan.cachedBadge}</span>}
+            </div>
+          </div>
+          <div className="no-print" style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => void handleToggleSpeech()}
+            >
+              {speaking ? t.plan.stopReadBtn : t.plan.readAloudBtn}
+            </button>
+            <button type="button" className="btn btn-primary" onClick={onOpenShare}>
+              {t.plan.shareBtn}
+            </button>
+          </div>
+        </div>
+
+        {voiceError && (
+          <div role="status" className="alert-box" style={{ marginTop: "0.75rem", marginBottom: 0 }}>
+            {voiceError}
+          </div>
+        )}
+
+        <div
+          className="grid-2"
+          style={{
+            marginTop: "1rem",
+            padding: "0.85rem",
+            borderRadius: "12px",
+            backgroundColor: "var(--theme-surface-alt)",
+          }}
+        >
+          <div>
+            <div style={{ fontSize: "0.85rem", color: "var(--theme-muted)" }}>
+              {t.plan.exposureLabel}
+            </div>
+            <div style={{ fontSize: "1.6rem", fontWeight: 900, color: "var(--theme-accent)" }}>
+              ~{plan.total_estimated_exposure_reduction_pct}%
+            </div>
+          </div>
+          <div>
+            <div style={{ fontSize: "0.85rem", color: "var(--theme-muted)" }}>
+              {t.plan.co2Label}
+            </div>
+            <div style={{ fontSize: "1.6rem", fontWeight: 900, color: "var(--theme-accent)" }}>
+              {plan.total_co2_saved_kg_per_week} kg CO₂/wk
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {plan.vulnerable_alert && (
+        <div role="status" className="alert-box">
+          ⚠ {plan.vulnerable_alert}
+        </div>
+      )}
+
+      <section className="card" aria-labelledby="routine-title">
+        <h3 id="routine-title" style={{ marginTop: 0 }}>
+          {t.plan.routineTitle}
+        </h3>
+        <div className="grid-2">
+          {plan.routine.map((item) => (
+            <article
+              key={`${item.slot}-${item.time_window}`}
+              style={{
+                border: "1.5px solid var(--theme-border)",
+                borderRadius: "10px",
+                padding: "0.85rem",
+              }}
+            >
+              <div style={{ fontSize: "0.82rem", fontWeight: 700, color: "var(--theme-muted)" }}>
+                {item.time_window}
+              </div>
+              <h4 style={{ margin: "0.2rem 0" }}>{item.title}</h4>
+              {item.priority_for_vulnerable && (
+                <span className="badge" style={{ marginBottom: "0.35rem" }}>
+                  ★ {t.plan.priorityTag}
+                </span>
+              )}
+              <p style={{ margin: "0.35rem 0 0" }}>{item.guidance}</p>
+              {item.impact && (
+                <div className="impact-chip">
+                  <strong>IMPACT:</strong> {item.impact.summary_line}
+                </div>
+              )}
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section className="card" aria-labelledby="hacks-title">
+        <h3 id="hacks-title" style={{ marginTop: 0 }}>
+          {t.plan.hacksTitle}
+        </h3>
+        <div className="grid-2">
+          {plan.indoor_hacks.map((hack) => (
+            <article
+              key={hack.title}
+              style={{
+                border: "1.5px solid var(--theme-border)",
+                borderRadius: "10px",
+                padding: "0.85rem",
+              }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", gap: "0.5rem" }}>
+                <span className={`badge tier-${hack.cost_tier}`}>{tierLabel(hack.cost_tier)}</span>
+                <span style={{ fontSize: "0.82rem", fontWeight: 700 }}>
+                  {hack.estimated_cost_inr}
+                </span>
+              </div>
+              <h4 style={{ margin: "0.45rem 0 0.25rem" }}>{hack.title}</h4>
+              <p style={{ margin: 0 }}>{hack.steps}</p>
+              {hack.note && (
+                <p style={{ margin: "0.35rem 0 0", fontSize: "0.84rem", color: "var(--theme-muted)" }}>
+                  {hack.note}
+                </p>
+              )}
+              {hack.impact && (
+                <div className="impact-chip">
+                  <strong>IMPACT:</strong> {hack.impact.summary_line}
+                </div>
+              )}
+            </article>
+          ))}
+        </div>
+
+        <div
+          style={{
+            marginTop: "1rem",
+            padding: "0.85rem",
+            backgroundColor: "var(--theme-surface-alt)",
+            borderRadius: "10px",
+          }}
+        >
+          <strong>
+            {t.plan.purifierTitle} — {t.plan.cadrLabel}:{" "}
+            {plan.purifier_sizing.recommended_cadr_m3_per_hr} m³/hr
+          </strong>
+          <p style={{ margin: "0.3rem 0 0", fontSize: "0.9rem" }}>{plan.purifier_sizing.guidance}</p>
+        </div>
+      </section>
+
+      <section className="card" aria-labelledby="alts-title">
+        <h3 id="alts-title" style={{ marginTop: 0 }}>
+          {t.plan.alternativesTitle}
+        </h3>
+        <div className="grid-2">
+          {plan.alternatives.map((alt) => (
+            <article
+              key={alt.title}
+              style={{
+                border: "1.5px solid var(--theme-border)",
+                borderRadius: "10px",
+                padding: "0.85rem",
+              }}
+            >
+              <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
+                <span className="badge">{alt.category}</span>
+                {alt.community_level && <span className="badge">{t.plan.communityTag}</span>}
+              </div>
+              <h4 style={{ margin: "0.4rem 0 0.2rem" }}>{alt.title}</h4>
+              <p style={{ margin: 0 }}>{alt.description}</p>
+              {alt.impact && (
+                <div className="impact-chip">
+                  <strong>IMPACT:</strong> {alt.impact.summary_line}
+                </div>
+              )}
+            </article>
+          ))}
+        </div>
+
+        {plan.citations.length > 0 && (
+          <div className="citation-box citation-kb">
+            <strong>{t.plan.kbRefsTitle}:</strong> {plan.citations.join(" · ")}
+          </div>
+        )}
+
+        {plan.search_advisories.length > 0 && (
+          <div className="citation-box citation-web">
+            <strong>{t.plan.advisoriesTitle}:</strong>
+            <ul style={{ margin: "0.35rem 0 0", paddingLeft: "1.2rem" }}>
+              {plan.search_advisories.map((adv) => (
+                <li key={adv.title}>
+                  <a href={adv.url} target="_blank" rel="noreferrer">
+                    {adv.title}
+                  </a>{" "}
+                  — {adv.snippet}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        <p className="disclaimer">{plan.medical_disclaimer}</p>
+        <p className="print-footer">{plan.tagline}</p>
+      </section>
+    </div>
+  );
+}
