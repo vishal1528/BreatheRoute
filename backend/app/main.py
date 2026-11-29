@@ -30,39 +30,10 @@ from app.services.aqi import AQIDataUnavailableError, AQILocationUnresolvableErr
 logger = get_logger("main")
 
 
-def create_app(
-    settings: Settings | None = None,
-    *,
-    container: AppContainer | None = None,
-    static_dir: Path = FRONTEND_DIST_DIR,
-) -> FastAPI:
-    """Construct and configure the BreatheRoute FastAPI application."""
-    cfg = settings or get_settings()
-    configure_logging(cfg.log_level)
-
-    resolved_container = container or build_container(cfg)
-
-    @asynccontextmanager
-    async def lifespan(application: FastAPI) -> AsyncIterator[None]:
-        application.state.container = resolved_container
-        log_event(
-            logger,
-            "app_started",
-            demo_mode=not cfg.has_live_gemini,
-            rag_chunks=len(resolved_container.rag_index.chunks),
-            rag_backend=resolved_container.rag_index.backend_name,
-        )
-        yield
-        log_event(logger, "app_stopped")
-
-    application = FastAPI(
-        title=APP_NAME,
-        description=APP_TAGLINE,
-        version=APP_VERSION,
-        lifespan=lifespan,
-    )
-    application.state.container = resolved_container
-
+def _register_middleware_and_routes(
+    application: FastAPI, cfg: Settings, container: AppContainer
+) -> None:
+    """Attach security/CORS middleware, API routers, and AQI exception handlers."""
     application.add_middleware(
         CORSMiddleware,
         allow_origins=cfg.cors_origins,
@@ -72,16 +43,12 @@ def create_app(
     )
     application.add_middleware(
         SecurityAndRequestMiddleware,
-        rate_limiter=resolved_container.rate_limiter,
+        rate_limiter=container.rate_limiter,
         max_request_bytes=cfg.max_request_bytes,
     )
-
+    for router in (aqi.router, plan.router, chat.router, vision.router, voice.router):
+        application.include_router(router, prefix=API_V1_PREFIX)
     application.include_router(health.router)
-    application.include_router(aqi.router, prefix=API_V1_PREFIX)
-    application.include_router(plan.router, prefix=API_V1_PREFIX)
-    application.include_router(chat.router, prefix=API_V1_PREFIX)
-    application.include_router(vision.router, prefix=API_V1_PREFIX)
-    application.include_router(voice.router, prefix=API_V1_PREFIX)
 
     @application.exception_handler(AQILocationUnresolvableError)
     async def handle_unresolvable_location(
@@ -95,6 +62,9 @@ def create_app(
     ) -> JSONResponse:
         return JSONResponse(status_code=503, content={"detail": str(exc)})
 
+
+def _mount_static_assets(application: FastAPI, static_dir: Path) -> None:
+    """Mount bundled fonts and the built PWA bundle when present on disk."""
     if FONTS_DIR.is_dir():
         application.mount("/fonts", StaticFiles(directory=FONTS_DIR), name="fonts")
 
@@ -119,6 +89,40 @@ def create_app(
         async def serve_sw() -> FileResponse:
             return FileResponse(static_dir / "sw.js", media_type="application/javascript")
 
+
+def create_app(
+    settings: Settings | None = None,
+    *,
+    container: AppContainer | None = None,
+    static_dir: Path = FRONTEND_DIST_DIR,
+) -> FastAPI:
+    """Construct and configure the BreatheRoute FastAPI application."""
+    cfg = settings or get_settings()
+    configure_logging(cfg.log_level)
+    resolved_container = container or build_container(cfg)
+
+    @asynccontextmanager
+    async def lifespan(application: FastAPI) -> AsyncIterator[None]:
+        application.state.container = resolved_container
+        log_event(
+            logger,
+            "app_started",
+            demo_mode=not cfg.has_live_gemini,
+            rag_chunks=len(resolved_container.rag_index.chunks),
+            rag_backend=resolved_container.rag_index.backend_name,
+        )
+        yield
+        log_event(logger, "app_stopped")
+
+    application = FastAPI(
+        title=APP_NAME,
+        description=APP_TAGLINE,
+        version=APP_VERSION,
+        lifespan=lifespan,
+    )
+    application.state.container = resolved_container
+    _register_middleware_and_routes(application, cfg, resolved_container)
+    _mount_static_assets(application, static_dir)
     return application
 
 

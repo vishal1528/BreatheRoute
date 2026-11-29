@@ -209,7 +209,8 @@ class GeminiEmbedder:
             if not emb:
                 raise ValueError("Empty embedding values returned")
             return self._normalize(list(emb))
-        except Exception:
+        except Exception as exc:
+            log_event(logger, "gemini_query_embed_fallback", reason=type(exc).__name__)
             return self._fallback.embed_query(normalize_multilingual_query(text))
 
 

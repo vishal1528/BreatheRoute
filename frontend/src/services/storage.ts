@@ -73,7 +73,10 @@ function escapeRegex(value: string): string {
 }
 
 function stripPinLabel(raw: string): string {
-  return raw.trim().replace(/^(?:pin|pincode)\s*[:-]?\s*/i, "").trim();
+  return raw
+    .trim()
+    .replace(/^(?:pin|pincode)\s*[:-]?\s*/i, "")
+    .trim();
 }
 
 export function validatePinInput(rawQuery: string): boolean {
@@ -112,8 +115,8 @@ function expandLocationTokens(rawQuery: string): string[] {
       bengaluru: ["bengaluru", "bangalore"],
       cochin: ["kochi", "cochin"],
       kochi: ["kochi", "cochin"],
-      "കൊച്ചി": ["kochi", "cochin"],
-      "कोच्चि": ["kochi", "cochin"],
+      കൊച്ചി: ["kochi", "cochin"],
+      कोच्चि: ["kochi", "cochin"],
       kerala: [
         "kerala",
         "kannur",
@@ -123,8 +126,8 @@ function expandLocationTokens(rawQuery: string): string[] {
         "kozhikode",
         "kollam",
       ],
-      "കേരളം": ["kerala", "kannur", "kochi", "thrissur", "thiruvananthapuram"],
-      "केरल": ["kerala", "kannur", "kochi", "thrissur", "thiruvananthapuram"],
+      കേരളം: ["kerala", "kannur", "kochi", "thrissur", "thiruvananthapuram"],
+      केरल: ["kerala", "kannur", "kochi", "thrissur", "thiruvananthapuram"],
       trivandrum: ["thiruvananthapuram", "trivandrum"],
       calicut: ["kozhikode", "calicut"],
     };

@@ -6,35 +6,11 @@ on:
   pull_request:
 
 jobs:
-  backend:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-          cache: pip
-      - name: Install Python dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements-dev.txt
-      - name: Lint (ruff, black) and typecheck (mypy)
-        run: |
-          ruff check backend tests evals
-          black --check backend tests evals
-          mypy backend/app
-      - name: Run unit & integration tests (>=80% services coverage)
-        run: |
-          pytest --cov=backend/app/services --cov-fail-under=80 --cov-report=term-missing
-      - name: Run mocked GenAI evaluations
-        run: |
-          python evals/run_eval.py --mock
-      - name: Dependency vulnerability audit
-        run: |
-          pip-audit -r requirements.txt
-
   frontend:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -42,9 +18,56 @@ jobs:
           node-version: "22"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - name: Install, test, and build frontend
-        working-directory: frontend
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Prettier format check
+        run: npm run format:check
+      - name: TypeScript typecheck
+        run: npm run typecheck
+      - name: ESLint check
+        run: npm run lint
+      - name: Run Vitest with coverage thresholds
+        run: npm run test:coverage
+      - name: Production Vite build
+        run: npm run build
+      - name: Audit production npm dependencies
+        run: npm audit --omit=dev
+      - name: Upload built PWA bundle for backend SPA integration test
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+          retention-days: 1
+
+  backend:
+    runs-on: ubuntu-latest
+    needs: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install backend & dev dependencies
         run: |
-          npm ci
-          npm test -- --run
-          npm run build
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+      - name: Download built frontend SPA bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+      - name: Ruff lint & complexity check
+        run: ruff check backend tests evals
+      - name: Black formatting check
+        run: black --check backend tests evals
+      - name: Mypy strict type check
+        run: mypy backend/app
+      - name: Run pytest with >=92% total & >=85% per-service coverage
+        run: |
+          pytest --cov=backend/app --cov-fail-under=92 --cov-report=json:coverage.json --cov-report=term-missing
+          python -c "import json; data = json.load(open('coverage.json')); bad = [(f, round(m['summary']['percent_covered'], 1)) for f, m in data['files'].items() if 'services' in f.replace('\\\\', '/') and m['summary']['num_statements'] > 0 and m['summary']['percent_covered'] < 85.0]; assert not bad, f'Services below 85%: {bad}'"
+      - name: Run mocked GenAI evaluations
+        run: python evals/run_eval.py --mock
+      - name: Audit production Python dependencies
+        run: pip-audit -r requirements.txt

@@ -67,10 +67,24 @@ flowchart LR
 
 ### How to Add Another Language
 
-1. Add the ISO code to `Language` in `backend/app/models/profile.py` and add its localized disclaimer, emergency escalation, prompts, and card strings in `backend/app/core/config.py`, `backend/app/llm/safety.py`, `backend/app/llm/prompts.py`, `backend/app/llm/client.py`, `backend/app/services/voice.py`, and `backend/app/services/card.py`.
-2. Add the script's OFL Noto font to `backend/app/data/fonts/` and map it in `card.py` (`_FONT_FILE_BY_LANG`) and `frontend/src/styles.css` (`@font-face`).
-3. Create `frontend/src/i18n/<code>.json` matching `en.json` keys and register it in `frontend/src/i18n/index.ts`, `frontend/src/types/api.ts`, and `frontend/src/services/speech.ts`.
+1. Add the ISO code to `Language` in `backend/app/models/profile.py` and add its localized disclaimer, emergency escalation, prompts, and card strings in `backend/app/core/config.py`, `backend/app/llm/safety.py`, `backend/app/llm/prompts.py`, `backend/app/llm/fallback_texts.py`, `backend/app/data/localized_plan_text.json`, `backend/app/services/voice.py`, and `backend/app/services/card.py`.
+2. Add the script's OFL Noto font to `backend/app/data/fonts/` and map it in `backend/app/services/card_fonts.py` (`FONT_FILE_BY_LANG`) and `frontend/src/styles.css` (`@font-face`).
+3. Create `frontend/src/i18n/<code>.json` matching `en.json` keys and register it in `frontend/src/i18n/index.ts`, `frontend/src/types/api.ts`, and `frontend/src/services/speechRecognition.ts`.
 4. Add Q&A cases to [golden_qa.json](evals/golden_qa.json) and run `pytest`, `vitest`, and `python evals/run_eval.py --mock`.
+
+---
+
+## Module Structure
+
+- **Backend (`backend/app/`)**:
+  - `api/`: Thin route handlers (`aqi.py`, `chat.py`, `health.py`, `plan.py`, `vision.py`, `voice.py`) and dependency wiring (`deps.py`).
+  - `core/`: Settings (`config.py`), structured JSON logs & metrics (`logging.py`), security headers / rate limiter / moderation (`security.py`), and bounded LRU+TTL cache (`cache.py`).
+  - `llm/`: Facade (`client.py`), protocol & slim Gemini schemas (`schemas.py`), prompts/safety/tools (`prompts.py`, `safety.py`, `tools.py`), deterministic mock & localized fallbacks (`mock_client.py`, `fallback_texts.py`, `fallbacks.py`), and focused Gemini adapters (`gemini_client.py`, `gemini_helpers.py`, `gemini_chat.py`, `gemini_media.py`).
+  - `services/`: Cohesive AQI lookup modules (`aqi.py`, `aqi_constants.py`, `aqi_providers.py`, `aqi_waqi.py`, `aqi_openaq.py`, `aqi_resolver.py`), advice & builders (`advice.py`, `advice_builders.py`), card rendering & font shaping (`card.py`, `card_fonts.py`), deterministic impact calculator (`impact.py`), location-scoped RAG (`rag.py`), vision privacy scrubber (`vision.py`), and voice synthesis/STT (`voice.py`).
+- **Frontend (`frontend/src/`)**:
+  - `hooks/`: `useCleanAirSession.ts`, `useVayuVoice.ts`, `useDialogFocusTrap.ts`, and `chatPromptHelpers.ts`.
+  - `components/`: `AQIBanner.tsx`, `AtAGlanceCard.tsx`, `DailyPlanView.tsx`, `FamilyTipsCard.tsx`, `ImpactExposureChip.tsx`, `ChatAssistant.tsx`, `ChatMessageList.tsx`, `LocationPicker.tsx`, `OnboardingForm.tsx`, `SharePlanModal.tsx`, `SkeletonCards.tsx`, `VisionCheck.tsx`, and `WeeklyPlanView.tsx`.
+  - `services/`: `api.ts`, `storage.ts`, and modular speech utilities (`speech.ts` facade over `speechPlayback.ts`, `speechRecognition.ts`, `speechUtils.ts`).
 
 ---
 
@@ -132,12 +146,13 @@ Copy [.env.example](.env.example) to `.env` to enable live APIs:
 ## Testing, Linting, Evals & Audit
 
 ```bash
-make test                                              # pytest + >=80% coverage check on backend/app/services
-make lint                                              # ruff + black --check + mypy --strict
+make test                                              # pytest + Hypothesis property tests (>=92% total, >=85% per service)
+make lint                                              # ruff (E,F,I,N,UP,B,S,ASYNC,SIM,RUF,C90,D) + black --check + mypy --strict
 make eval                                              # evals/run_eval.py --mock (Q&A + 6-lang plans + Vayu no-AQI)
 make eval-live                                         # manual evaluation against live Gemini API
 make audit                                             # pip-audit -r requirements.txt
-cd frontend && npx tsc --noEmit && npx vitest --run    # TypeScript check + Vitest unit/component tests
+cd frontend && npm run format:check && npm run typecheck && npm run lint   # Prettier + TypeScript strict + ESLint (--max-warnings=0)
+cd frontend && npm run test:coverage                   # Vitest unit/component tests (>=80% coverage threshold)
 cd frontend && npm run build && npm audit --omit=dev   # Production bundle + runtime dependency audit
 ```
 

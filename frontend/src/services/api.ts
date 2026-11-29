@@ -180,9 +180,7 @@ export async function streamChatQuestion(
       if (!dataLine) continue;
       const parsed = JSON.parse(dataLine) as Record<string, unknown>;
       if (eventName === "metadata") {
-        callbacks.onMetadata(
-          parsed as unknown as Parameters<StreamCallbacks["onMetadata"]>[0]
-        );
+        callbacks.onMetadata(parsed as unknown as Parameters<StreamCallbacks["onMetadata"]>[0]);
       } else if (eventName === "chunk") {
         callbacks.onChunk(String(parsed.text || ""));
       } else if (eventName === "done") {

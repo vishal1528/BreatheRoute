@@ -41,7 +41,10 @@ export function deriveAtAGlanceTiles(
   if (aqi.band === "good") {
     maskDecision = "no";
     maskReason = t.glance.reasons.maskNo;
-  } else if (aqi.band === "satisfactory" || (aqi.band === "moderate" && !vulnerable && !exposedCommute)) {
+  } else if (
+    aqi.band === "satisfactory" ||
+    (aqi.band === "moderate" && !vulnerable && !exposedCommute)
+  ) {
     maskDecision = "careful";
     maskReason = t.glance.reasons.maskCareful;
   }

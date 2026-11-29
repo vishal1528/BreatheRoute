@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { TranslationDict } from "../i18n";
 import { doesAqiMatchQuery } from "../services/storage";
 import type { AQIData, Language } from "../types/api";
@@ -37,11 +37,13 @@ export function LocationPicker({
   onNext,
 }: LocationPickerProps) {
   const [draftLoc, setDraftLoc] = useState(location);
+  const [prevLocation, setPrevLocation] = useState(location);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
-  useEffect(() => {
+  if (location !== prevLocation) {
+    setPrevLocation(location);
     setDraftLoc(location);
-  }, [location]);
+  }
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -146,8 +148,8 @@ export function LocationPicker({
             }}
           >
             <span>
-              {t.location.lastCheckedPrefix} <strong>{lastCheckedOther.location_name}</strong>{" "}
-              (AQI {lastCheckedOther.aqi}), {formatObservedTime(lastCheckedOther.observed_at)}
+              {t.location.lastCheckedPrefix} <strong>{lastCheckedOther.location_name}</strong> (AQI{" "}
+              {lastCheckedOther.aqi}), {formatObservedTime(lastCheckedOther.observed_at)}
             </span>
             <button type="button" className="btn btn-secondary" onClick={onUseOtherLocation}>
               {t.location.useOtherTemplate.replace(

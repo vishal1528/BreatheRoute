@@ -67,17 +67,15 @@ describe("AQI-adaptive theme WCAG 2.1 AA contrast", () => {
     expect(contrastRatio(v["--theme-text"], v["--theme-surface-alt"])).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio(v["--theme-muted"], v["--theme-bg"])).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio(v["--theme-muted"], v["--theme-surface"])).toBeGreaterThanOrEqual(4.5);
-    expect(
-      contrastRatio(v["--theme-accent-contrast"], v["--theme-accent"])
-    ).toBeGreaterThanOrEqual(4.5);
-    expect(
-      contrastRatio(v["--theme-banner-text"], v["--theme-banner-bg"])
-    ).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(v["--theme-accent-contrast"], v["--theme-accent"])).toBeGreaterThanOrEqual(
+      4.5
+    );
+    expect(contrastRatio(v["--theme-banner-text"], v["--theme-banner-bg"])).toBeGreaterThanOrEqual(
+      4.5
+    );
     expect(contrastRatio(v["--theme-accent"], v["--theme-surface"])).toBeGreaterThanOrEqual(3.0);
     expect(contrastRatio(v["--theme-border"], v["--theme-surface"])).toBeGreaterThanOrEqual(3.0);
-    expect(
-      contrastRatio(v["--theme-banner-border"], v["--theme-bg"])
-    ).toBeGreaterThanOrEqual(3.0);
+    expect(contrastRatio(v["--theme-banner-border"], v["--theme-bg"])).toBeGreaterThanOrEqual(3.0);
   });
 
   it.each(BANDS)("meets >= 4.5:1 text and >= 3:1 UI contrast in dark mode for %s", (band) => {
@@ -88,17 +86,15 @@ describe("AQI-adaptive theme WCAG 2.1 AA contrast", () => {
     expect(contrastRatio(v["--theme-text"], v["--theme-surface-alt"])).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio(v["--theme-muted"], v["--theme-bg"])).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio(v["--theme-muted"], v["--theme-surface"])).toBeGreaterThanOrEqual(4.5);
-    expect(
-      contrastRatio(v["--theme-accent-contrast"], v["--theme-accent"])
-    ).toBeGreaterThanOrEqual(4.5);
-    expect(
-      contrastRatio(v["--theme-banner-text"], v["--theme-banner-bg"])
-    ).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(v["--theme-accent-contrast"], v["--theme-accent"])).toBeGreaterThanOrEqual(
+      4.5
+    );
+    expect(contrastRatio(v["--theme-banner-text"], v["--theme-banner-bg"])).toBeGreaterThanOrEqual(
+      4.5
+    );
     expect(contrastRatio(v["--theme-accent"], v["--theme-surface"])).toBeGreaterThanOrEqual(3.0);
     expect(contrastRatio(v["--theme-border"], v["--theme-surface"])).toBeGreaterThanOrEqual(3.0);
-    expect(
-      contrastRatio(v["--theme-banner-border"], v["--theme-bg"])
-    ).toBeGreaterThanOrEqual(3.0);
+    expect(contrastRatio(v["--theme-banner-border"], v["--theme-bg"])).toBeGreaterThanOrEqual(3.0);
   });
 
   it("disables transitions when prefers-reduced-motion is enabled", () => {

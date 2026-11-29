@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, Field
 
 from app.core.logging import get_logger, log_event
 from app.core.security import sanitize_user_text
 from app.models.profile import HouseholdProfile
-from app.services.aqi import AQIService
-from app.services.impact import ImpactCalculator
-from app.services.rag import KnowledgeBaseIndex
+
+if TYPE_CHECKING:
+    from app.services.aqi import AQIService
+    from app.services.impact import ImpactCalculator
+    from app.services.rag import KnowledgeBaseIndex
 
 logger = get_logger("llm.tools")
 
@@ -126,6 +128,49 @@ class ToolDispatcher:
             "get_knowledge",
         }
 
+    async def _run_live_aqi(
+        self, raw_args: dict[str, Any], _profile: HouseholdProfile
+    ) -> dict[str, Any]:
+        """Fetch live/fallback AQI reading for validated location."""
+        parsed = GetLiveAqiArgs.model_validate(raw_args)
+        loc = sanitize_user_text(parsed.location, max_length=100)
+        return (await self.aqi_service.get_aqi(query=loc)).model_dump(mode="json")
+
+    async def _run_forecast(
+        self, raw_args: dict[str, Any], _profile: HouseholdProfile
+    ) -> dict[str, Any]:
+        """Fetch 7-day forecast trajectory for validated location."""
+        parsed = GetForecastArgs.model_validate(raw_args)
+        loc = sanitize_user_text(parsed.location, max_length=100)
+        return (await self.aqi_service.get_forecast(location=loc)).model_dump(mode="json")
+
+    async def _run_impact(
+        self, raw_args: dict[str, Any], profile: HouseholdProfile
+    ) -> dict[str, Any]:
+        """Calculate emission and exposure impact for an allowlisted action_id."""
+        parsed = CalculateImpactArgs.model_validate(raw_args)
+        if parsed.action_id not in self.impact_calculator.valid_action_ids:
+            raise ValueError(f"action_id '{parsed.action_id}' is not in emission_factors allowlist")
+        return self.impact_calculator.calculate_impact(parsed.action_id, profile).model_dump(
+            mode="json"
+        )
+
+    async def _run_purifier_size(
+        self, raw_args: dict[str, Any], _profile: HouseholdProfile
+    ) -> dict[str, Any]:
+        """Calculate CADR sizing for room floor area."""
+        parsed = FindPurifierSizeArgs.model_validate(raw_args)
+        return self.impact_calculator.find_purifier_size(parsed.room_area).model_dump(mode="json")
+
+    async def _run_knowledge(
+        self, raw_args: dict[str, Any], _profile: HouseholdProfile
+    ) -> dict[str, Any]:
+        """Retrieve top-3 curated KB citations for a topic."""
+        parsed = GetKnowledgeArgs.model_validate(raw_args)
+        topic = sanitize_user_text(parsed.topic, max_length=200)
+        hits = self.rag_index.search(topic, top_k=3)
+        return {"citations": [hit.model_dump(mode="json") for hit in hits]}
+
     async def execute(
         self,
         tool_name: str,
@@ -133,42 +178,16 @@ class ToolDispatcher:
         *,
         profile: HouseholdProfile,
     ) -> dict[str, Any]:
-        """Validate tool_name & arguments strictly, run the tool, and return JSON dict."""
-        if tool_name not in self._allowed_tools:
+        """Validate tool_name and arguments strictly, run the tool, and return JSON dict."""
+        handlers = {
+            "get_live_aqi": self._run_live_aqi,
+            "get_forecast": self._run_forecast,
+            "calculate_impact": self._run_impact,
+            "find_purifier_size": self._run_purifier_size,
+            "get_knowledge": self._run_knowledge,
+        }
+        handler = handlers.get(tool_name)
+        if handler is None:
             raise ValueError(f"Tool '{tool_name}' is not in the allowlist")
-
         log_event(logger, "tool_invoked", tool_name=tool_name)
-
-        if tool_name == "get_live_aqi":
-            parsed = GetLiveAqiArgs.model_validate(raw_args)
-            loc = sanitize_user_text(parsed.location, max_length=100)
-            aqi_data = await self.aqi_service.get_aqi(query=loc)
-            return aqi_data.model_dump(mode="json")
-
-        if tool_name == "get_forecast":
-            parsed_fc = GetForecastArgs.model_validate(raw_args)
-            loc = sanitize_user_text(parsed_fc.location, max_length=100)
-            forecast = await self.aqi_service.get_forecast(location=loc)
-            return forecast.model_dump(mode="json")
-
-        if tool_name == "calculate_impact":
-            parsed_imp = CalculateImpactArgs.model_validate(raw_args)
-            if parsed_imp.action_id not in self.impact_calculator.valid_action_ids:
-                raise ValueError(
-                    f"action_id '{parsed_imp.action_id}' is not in emission_factors allowlist"
-                )
-            impact = self.impact_calculator.calculate_impact(parsed_imp.action_id, profile)
-            return impact.model_dump(mode="json")
-
-        if tool_name == "find_purifier_size":
-            parsed_pur = FindPurifierSizeArgs.model_validate(raw_args)
-            rec = self.impact_calculator.find_purifier_size(parsed_pur.room_area)
-            return rec.model_dump(mode="json")
-
-        if tool_name == "get_knowledge":
-            parsed_kb = GetKnowledgeArgs.model_validate(raw_args)
-            topic = sanitize_user_text(parsed_kb.topic, max_length=200)
-            hits = self.rag_index.search(topic, top_k=3)
-            return {"citations": [hit.model_dump(mode="json") for hit in hits]}
-
-        return {}
+        return await handler(raw_args, profile)

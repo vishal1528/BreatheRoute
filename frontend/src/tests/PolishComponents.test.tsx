@@ -9,12 +9,7 @@ import { DailyPlanView } from "../components/DailyPlanView";
 import { AQISkeletonCard, PlanSkeletonView } from "../components/SkeletonCards";
 import { SUPPORTED_LANGUAGES, getTranslations } from "../i18n";
 import { doesAqiMatchQuery, saveLocation } from "../services/storage";
-import type {
-  AQIData,
-  DailyPlanResponse,
-  HouseholdProfile,
-  Language,
-} from "../types/api";
+import type { AQIData, DailyPlanResponse, HouseholdProfile, Language } from "../types/api";
 
 const BASE_AQI: AQIData = {
   location_name: "Bengaluru (Indiranagar)",
@@ -139,11 +134,7 @@ describe("BreatheRoute UI Polish Components", () => {
     const t = getTranslations("en");
     const fiveMinAgo = new Date(Date.now() - 5 * 60 * 1000).toISOString();
     const { container } = render(
-      <AQIBanner
-        aqi={{ ...BASE_AQI, observed_at: fiveMinAgo }}
-        language="en"
-        t={t}
-      />
+      <AQIBanner aqi={{ ...BASE_AQI, observed_at: fiveMinAgo }} language="en" t={t} />
     );
 
     const gaugeImg = screen.getByRole("img", { name: /AQI gauge showing 348, Very Poor/i });
@@ -313,7 +304,9 @@ describe("BreatheRoute UI Polish Components", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Build Today's Clean Air Plan/i }));
     await waitFor(() =>
-      expect(screen.getByRole("heading", { name: /Limit morning outdoor exposure/i })).toBeInTheDocument()
+      expect(
+        screen.getByRole("heading", { name: /Limit morning outdoor exposure/i })
+      ).toBeInTheDocument()
     );
     expect(screen.getByText("Step 3 of 3")).toBeInTheDocument();
     expect(mainEl.querySelectorAll(".btn-primary")).toHaveLength(1);
@@ -333,7 +326,9 @@ describe("BreatheRoute UI Polish Components", () => {
     const css = readFileSync("src/styles.css", "utf-8");
     expect(css).toContain("--radius: 16px;");
     expect(css).toMatch(/\.mobile-sticky-bar\s*\{[\s\S]*bottom:\s*0/);
-    expect(css).toMatch(/\.vayu-fab\s*\{[\s\S]*bottom:\s*calc\(5\.5rem \+ env\(safe-area-inset-bottom\)\)/);
+    expect(css).toMatch(
+      /\.vayu-fab\s*\{[\s\S]*bottom:\s*calc\(5\.5rem \+ env\(safe-area-inset-bottom\)\)/
+    );
   });
 
   it("translates all new UI polish keys across all 6 languages while preserving brand and Vayu names", () => {

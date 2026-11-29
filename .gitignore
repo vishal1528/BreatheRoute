@@ -6,6 +6,7 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 .coverage
+coverage.json
 htmlcov/
 
 # Environment & local secrets
@@ -15,6 +16,7 @@ htmlcov/
 # Node / Frontend
 frontend/node_modules/
 frontend/dist/
+frontend/coverage/
 .vite/
 *.tsbuildinfo
 

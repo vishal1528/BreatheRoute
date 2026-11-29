@@ -80,9 +80,7 @@ export function OnboardingForm({
             className="select-input"
             style={{ width: "100%", marginTop: "0.3rem" }}
             value={profile.commute_mode}
-            onChange={(e) =>
-              onChange({ ...profile, commute_mode: e.target.value as CommuteMode })
-            }
+            onChange={(e) => onChange({ ...profile, commute_mode: e.target.value as CommuteMode })}
           >
             {COMMUTE_OPTIONS.map((opt) => (
               <option key={opt} value={opt}>
@@ -120,9 +118,7 @@ export function OnboardingForm({
             className="select-input"
             style={{ width: "100%", marginTop: "0.3rem" }}
             value={profile.cooking_fuel}
-            onChange={(e) =>
-              onChange({ ...profile, cooking_fuel: e.target.value as CookingFuel })
-            }
+            onChange={(e) => onChange({ ...profile, cooking_fuel: e.target.value as CookingFuel })}
           >
             {COOKING_OPTIONS.map((opt) => (
               <option key={opt} value={opt}>
@@ -172,12 +168,7 @@ export function OnboardingForm({
         <button type="button" className="btn btn-secondary" onClick={onBack}>
           {t.profile.backBtn}
         </button>
-        <button
-          type="button"
-          className="btn btn-primary"
-          onClick={onSubmit}
-          disabled={loading}
-        >
+        <button type="button" className="btn btn-primary" onClick={onSubmit} disabled={loading}>
           {loading ? "..." : t.profile.generateBtn}
         </button>
       </div>

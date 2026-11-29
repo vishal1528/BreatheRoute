@@ -183,56 +183,62 @@ class VoiceService:
             parts = list(pool.map(lambda c: cls._fetch_gtts_chunk(c, lang_code), chunks))
         return b"".join(parts)
 
+    @staticmethod
+    def _build_audio_response(
+        audio_bytes: bytes, mime_type: str, mode: str, *, language: Language, text: str
+    ) -> SpeakResponse:
+        """Encode audio bytes into a SpeakResponse payload."""
+        return SpeakResponse(
+            audio_base64=base64.b64encode(audio_bytes).decode("ascii"),
+            mime_type=mime_type,
+            use_browser_tts=False,
+            language=language,
+            text=text,
+            unavailable_reason=None,
+            generation_mode=mode,
+        )
+
+    async def _try_gtts_fallback(
+        self, text: str, language: Language
+    ) -> tuple[bytes | None, str, str]:
+        """Attempt parallel gTTS MP3 rendering when Gemini native TTS is unavailable."""
+        lang_code = _GTTS_LANG_BY_LANGUAGE.get(language, "en")
+        try:
+            gtts_bytes = await asyncio.wait_for(
+                asyncio.to_thread(self._render_gtts_mp3, text, lang_code),
+                timeout=max(self.settings.external_timeout_seconds, 20.0),
+            )
+            if gtts_bytes:
+                return gtts_bytes, "audio/mpeg", "gtts"
+        except Exception as exc:
+            log_event(
+                logger,
+                "voice_gtts_fallback_failed",
+                reason=type(exc).__name__,
+                language=language.value,
+            )
+        return None, "audio/wav", "gemini_tts_unavailable"
+
     async def synthesize(self, text: str, language: Language) -> SpeakResponse:
         """Generate Gemini TTS or cached/parallel gTTS audio smoothly."""
         cleaned = sanitize_user_text(text, max_length=MAX_SPEAK_TEXT_CHARS)
         cache_key = f"{language.value}:{cleaned}"
         cached = self._speak_cache.get(cache_key)
         if cached is not None:
-            c_bytes, c_mime, c_mode = cached
-            return SpeakResponse(
-                audio_base64=base64.b64encode(c_bytes).decode("ascii"),
-                mime_type=c_mime,
-                use_browser_tts=False,
-                language=language,
-                text=cleaned,
-                unavailable_reason=None,
-                generation_mode=c_mode,
-            )
+            return self._build_audio_response(*cached, language=language, text=cleaned)
 
         audio_bytes, mime_type, mode = await self.llm_client.synthesize_speech(
-            text=cleaned,
-            language=language,
+            text=cleaned, language=language
         )
         if not audio_bytes and not self.settings.demo_mode:
-            lang_code = _GTTS_LANG_BY_LANGUAGE.get(language, "en")
-            try:
-                gtts_bytes = await asyncio.wait_for(
-                    asyncio.to_thread(self._render_gtts_mp3, cleaned, lang_code),
-                    timeout=max(self.settings.external_timeout_seconds, 20.0),
-                )
-                if gtts_bytes:
-                    audio_bytes = gtts_bytes
-                    mime_type = "audio/mpeg"
-                    mode = "gtts"
-            except Exception as exc:
-                log_event(
-                    logger,
-                    "voice_gtts_fallback_failed",
-                    reason=type(exc).__name__,
-                    language=language.value,
-                )
+            gtts_bytes, gtts_mime, gtts_mode = await self._try_gtts_fallback(cleaned, language)
+            if gtts_bytes:
+                audio_bytes, mime_type, mode = gtts_bytes, gtts_mime, gtts_mode
 
         if audio_bytes:
             self._speak_cache.set(cache_key, (audio_bytes, mime_type, mode))
-            return SpeakResponse(
-                audio_base64=base64.b64encode(audio_bytes).decode("ascii"),
-                mime_type=mime_type,
-                use_browser_tts=False,
-                language=language,
-                text=cleaned,
-                unavailable_reason=None,
-                generation_mode=mode,
+            return self._build_audio_response(
+                audio_bytes, mime_type, mode, language=language, text=cleaned
             )
 
         return SpeakResponse(

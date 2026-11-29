@@ -95,12 +95,7 @@ export function AQIBanner({ aqi, language, t, onRetry, retrying = false }: AQIBa
       aria-label={`Current AQI ${aqi.aqi}, ${bandLabel}`}
     >
       <div className="aqi-gauge-wrap">
-        <svg
-          className="aqi-gauge-svg"
-          viewBox="0 0 180 106"
-          role="img"
-          aria-label={gaugeAria}
-        >
+        <svg className="aqi-gauge-svg" viewBox="0 0 180 106" role="img" aria-label={gaugeAria}>
           <path
             d="M 18 90 A 72 72 0 0 1 162 90"
             fill="none"
@@ -172,7 +167,8 @@ export function AQIBanner({ aqi, language, t, onRetry, retrying = false }: AQIBa
             }}
           >
             <span>
-              {isDemo ? t.aqi.demoPrefix : t.aqi.estimatedPrefix} {formatObservedTime(aqi.observed_at)}
+              {isDemo ? t.aqi.demoPrefix : t.aqi.estimatedPrefix}{" "}
+              {formatObservedTime(aqi.observed_at)}
             </span>
             {onRetry && (
               <button

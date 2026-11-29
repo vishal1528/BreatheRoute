@@ -1,16 +1,11 @@
 import { useEffect, useState } from "react";
 import type { TranslationDict } from "../i18n";
 import { onSpeechStopped, speakTextSmart, stopAllSpeech } from "../services/speech";
-import type {
-  CostTier,
-  DailyPlanResponse,
-  HouseholdMember,
-  HouseholdProfile,
-  ImpactMetric,
-  Language,
-} from "../types/api";
+import type { CostTier, DailyPlanResponse, HouseholdProfile, Language } from "../types/api";
 import { AQIBanner } from "./AQIBanner";
 import { AtAGlanceCard } from "./AtAGlanceCard";
+import { FamilyTipsCard } from "./FamilyTipsCard";
+import { ImpactExposureChip } from "./ImpactExposureChip";
 
 const DEFAULT_PROFILE: HouseholdProfile = {
   members: [],
@@ -21,55 +16,6 @@ const DEFAULT_PROFILE: HouseholdProfile = {
   room_area_sqft: 200,
   language: "en",
 };
-
-const FAMILY_CHIP_META: Array<{ id: HouseholdMember; icon: string }> = [
-  { id: "kids", icon: "👶" },
-  { id: "elderly", icon: "👵" },
-  { id: "asthma_sensitive", icon: "🫁" },
-  { id: "pets", icon: "🐾" },
-];
-
-function ImpactExposureChip({
-  impact,
-  t,
-}: {
-  impact?: ImpactMetric | null;
-  t: TranslationDict;
-}) {
-  if (!impact) return null;
-  const pct = Math.max(0, Math.min(100, Math.round(impact.exposure_reduction_pct)));
-  const after = Math.max(0, 100 - pct);
-  const afterText = t.plan.impactAfterTemplate
-    .replace("{after}", String(after))
-    .replace("{pct}", String(pct));
-
-  return (
-    <div className="impact-chip">
-      <div>
-        <strong>IMPACT:</strong> {impact.summary_line}
-      </div>
-      {pct > 0 && (
-        <div className="impact-bars" aria-label={`${t.plan.impactBefore}, ${afterText}`}>
-          <div className="impact-bar-row">
-            <span className="impact-bar-label">{t.plan.impactBefore}</span>
-            <div className="impact-bar-track" aria-hidden="true">
-              <div className="impact-bar-fill impact-bar-before" style={{ width: "100%" }} />
-            </div>
-          </div>
-          <div className="impact-bar-row">
-            <span className="impact-bar-label">{afterText}</span>
-            <div className="impact-bar-track" aria-hidden="true">
-              <div
-                className="impact-bar-fill impact-bar-after"
-                style={{ width: `${Math.max(4, after)}%` }}
-              />
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
 
 interface DailyPlanViewProps {
   plan: DailyPlanResponse;
@@ -91,16 +37,24 @@ export function DailyPlanView({
   const [speaking, setSpeaking] = useState(false);
   const [loadingSpeech, setLoadingSpeech] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
+  const planSpeechKey = `${language}:${plan.headline}:${plan.aqi_data.location_name}`;
+  const [prevPlanSpeechKey, setPrevPlanSpeechKey] = useState(planSpeechKey);
 
-  useEffect(() => {
+  if (planSpeechKey !== prevPlanSpeechKey) {
+    setPrevPlanSpeechKey(planSpeechKey);
     setVoiceError(null);
     setSpeaking(false);
     setLoadingSpeech(false);
-    return onSpeechStopped(() => {
-      setSpeaking(false);
-      setLoadingSpeech(false);
-    });
-  }, [language, plan.headline, plan.aqi_data.location_name]);
+  }
+
+  useEffect(
+    () =>
+      onSpeechStopped(() => {
+        setSpeaking(false);
+        setLoadingSpeech(false);
+      }),
+    []
+  );
 
   const tierLabel = (tier: CostTier) => {
     if (tier === "free") return t.plan.tierFree;
@@ -148,21 +102,6 @@ export function DailyPlanView({
   };
 
   const activeProfile = profile ?? DEFAULT_PROFILE;
-  const isHighAqi =
-    plan.aqi_data.band === "poor" ||
-    plan.aqi_data.band === "very_poor" ||
-    plan.aqi_data.band === "severe";
-  const familyChips = FAMILY_CHIP_META.filter((m) =>
-    activeProfile.members.includes(m.id)
-  ).map((m) => {
-    const entry = t.familyTips.chips[m.id];
-    return {
-      id: m.id,
-      icon: m.icon,
-      label: entry.label,
-      tip: isHighAqi ? entry.tipHigh : entry.tipOk,
-    };
-  });
 
   return (
     <div>
@@ -175,23 +114,7 @@ export function DailyPlanView({
         t={t}
       />
 
-      {familyChips.length > 0 && (
-        <section className="card" aria-labelledby="family-tips-title">
-          <h3 id="family-tips-title" style={{ marginTop: 0, marginBottom: "0.65rem" }}>
-            {t.familyTips.heading}
-          </h3>
-          <div className="family-tips-list" role="list" aria-label={t.familyTips.heading}>
-            {familyChips.map((chip) => (
-              <div key={chip.id} className="family-tip-chip" role="listitem">
-                <span className="family-tip-badge">
-                  <span aria-hidden="true">{chip.icon}</span> {chip.label}
-                </span>
-                <span className="family-tip-text">{chip.tip}</span>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
+      <FamilyTipsCard members={activeProfile.members} band={plan.aqi_data.band} t={t} />
 
       <div className="card">
         <div
@@ -227,13 +150,21 @@ export function DailyPlanView({
         </div>
 
         {voiceError && (
-          <div role="status" className="alert-box" style={{ marginTop: "0.75rem", marginBottom: 0 }}>
+          <div
+            role="status"
+            className="alert-box"
+            style={{ marginTop: "0.75rem", marginBottom: 0 }}
+          >
             {voiceError}
           </div>
         )}
 
         {plan.generation_mode === "rule_fallback" && (
-          <div role="status" className="alert-box" style={{ marginTop: "0.75rem", marginBottom: 0 }}>
+          <div
+            role="status"
+            className="alert-box"
+            style={{ marginTop: "0.75rem", marginBottom: 0 }}
+          >
             {t.plan.fallbackNotice}
           </div>
         )}
@@ -325,7 +256,13 @@ export function DailyPlanView({
               <h4 style={{ margin: "0.45rem 0 0.25rem" }}>{hack.title}</h4>
               <p style={{ margin: 0 }}>{hack.steps}</p>
               {hack.note && (
-                <p style={{ margin: "0.35rem 0 0", fontSize: "0.84rem", color: "var(--theme-muted)" }}>
+                <p
+                  style={{
+                    margin: "0.35rem 0 0",
+                    fontSize: "0.84rem",
+                    color: "var(--theme-muted)",
+                  }}
+                >
                   {hack.note}
                 </p>
               )}
@@ -346,7 +283,9 @@ export function DailyPlanView({
             {t.plan.purifierTitle} — {t.plan.cadrLabel}:{" "}
             {plan.purifier_sizing.recommended_cadr_m3_per_hr} m³/hr
           </strong>
-          <p style={{ margin: "0.3rem 0 0", fontSize: "0.9rem" }}>{plan.purifier_sizing.guidance}</p>
+          <p style={{ margin: "0.3rem 0 0", fontSize: "0.9rem" }}>
+            {plan.purifier_sizing.guidance}
+          </p>
         </div>
       </section>
 

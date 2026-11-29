@@ -6,7 +6,7 @@ run:
 	$(PYTHON) -m uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port 8000 --reload
 
 test:
-	$(PYTHON) -m pytest --cov=backend/app/services --cov-report=term-missing
+	$(PYTHON) -m pytest --cov=backend/app --cov-fail-under=92 --cov-report=term-missing
 
 lint:
 	$(PYTHON) -m ruff check backend tests evals
@@ -26,7 +26,7 @@ frontend-build:
 	cd frontend && npm ci && npm run build
 
 frontend-test:
-	cd frontend && npm test -- --run
+	cd frontend && npm run format:check && npm run typecheck && npm run lint && npm run test:coverage
 
 clean:
-	rm -rf .pytest_cache .mypy_cache .ruff_cache .coverage htmlcov frontend/dist
+	rm -rf .pytest_cache .mypy_cache .ruff_cache .coverage coverage.json htmlcov frontend/dist frontend/coverage

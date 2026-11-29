@@ -112,7 +112,9 @@ describe("BreatheRoute PWA", () => {
     );
 
     render(<App />);
-    expect(screen.getByText("BreatheRoute: plan your family's cleaner-air day.")).toBeInTheDocument();
+    expect(
+      screen.getByText("BreatheRoute: plan your family's cleaner-air day.")
+    ).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText(/AQI 348/)).toBeInTheDocument());
 
     // Manual AQI slider must not exist
@@ -443,7 +445,7 @@ describe("BreatheRoute PWA", () => {
     // Keyboard focus trap wraps Shift+Tab from first focusable control to last control inside dialog
     const focusables = Array.from(
       dialog.querySelectorAll(
-        'button:not([disabled]), input:not([disabled]), select:not([disabled]), a[href]'
+        "button:not([disabled]), input:not([disabled]), select:not([disabled]), a[href]"
       )
     );
     const firstCtrl = focusables[0] as HTMLElement;
@@ -505,7 +507,9 @@ describe("BreatheRoute PWA", () => {
     fireEvent.click(screen.getByRole("tab", { name: /Room \/ Sky Check/i }));
     expect(screen.getByRole("button", { name: "Ask Vayu" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: /Today's Plan/i }));
-    fireEvent.click(screen.getByRole("button", { name: /Share \/ Print Community Clean Air Plan/i }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /Share \/ Print Community Clean Air Plan/i })
+    );
     expect(screen.getByRole("button", { name: "Ask Vayu" })).toBeInTheDocument();
   });
 
@@ -540,7 +544,9 @@ describe("BreatheRoute PWA", () => {
                   )
                 );
                 controller.enqueue(
-                  enc.encode(`event: done\ndata: ${JSON.stringify({ generation_mode: "demo" })}\n\n`)
+                  enc.encode(
+                    `event: done\ndata: ${JSON.stringify({ generation_mode: "demo" })}\n\n`
+                  )
                 );
                 controller.close();
               },
@@ -566,7 +572,9 @@ describe("BreatheRoute PWA", () => {
     expect(
       screen.getByText(/No valid AQI reading for this location right now/i)
     ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "What does today's AQI mean for my family?" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "What does today's AQI mean for my family?" })
+    );
     await waitFor(() =>
       expect(screen.getByText(/I am Vayu, the BreatheRoute guide/i)).toBeInTheDocument()
     );
@@ -609,7 +617,9 @@ describe("BreatheRoute PWA", () => {
                   )
                 );
                 controller.enqueue(
-                  enc.encode(`event: done\ndata: ${JSON.stringify({ generation_mode: "demo" })}\n\n`)
+                  enc.encode(
+                    `event: done\ndata: ${JSON.stringify({ generation_mode: "demo" })}\n\n`
+                  )
                 );
                 controller.close();
               },
@@ -645,7 +655,9 @@ describe("BreatheRoute PWA", () => {
     await waitFor(() => expect(screen.getByText(/AQI 348/)).toBeInTheDocument());
 
     fireEvent.click(screen.getByRole("button", { name: "Ask Vayu" }));
-    fireEvent.click(screen.getByRole("button", { name: "What does today's AQI mean for my family?" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "What does today's AQI mean for my family?" })
+    );
     await waitFor(() => expect(screen.getByText("City message for Delhi-NCR")).toBeInTheDocument());
     fireEvent.keyDown(document, { key: "Escape" });
 
@@ -663,7 +675,9 @@ describe("BreatheRoute PWA", () => {
     fireEvent.click(screen.getByRole("button", { name: /Build Today's Clean Air Plan/i }));
     await waitFor(() =>
       expect(
-        screen.getByText(/Live AI is temporarily busy, so this plan uses verified offline clean-air guidance/i)
+        screen.getByText(
+          /Live AI is temporarily busy, so this plan uses verified offline clean-air guidance/i
+        )
       ).toBeInTheDocument()
     );
   });
@@ -685,15 +699,12 @@ describe("BreatheRoute PWA", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     let triggerSpeechError!: (ev: { error: string }) => void;
-    vi.stubGlobal(
-      "SpeechRecognition",
-      function (this: Record<string, unknown>) {
-        this.start = () => {
-          triggerSpeechError = this.onerror as (ev: { error: string }) => void;
-        };
-        this.stop = vi.fn();
-      }
-    );
+    vi.stubGlobal("SpeechRecognition", function (this: Record<string, unknown>) {
+      this.start = () => {
+        triggerSpeechError = this.onerror as (ev: { error: string }) => void;
+      };
+      this.stop = vi.fn();
+    });
 
     const stopTrackSpy = vi.fn();
     let mediaRecorderInst: {
@@ -762,9 +773,9 @@ describe("BreatheRoute PWA", () => {
     await waitFor(() => expect(mediaRecorderInst?.state).toBe("recording"));
     fireEvent.click(screen.getByRole("button", { name: /தமிழ்/ }));
     await waitFor(() =>
-      expect(
-        (screen.getByRole("textbox", { name: /Vayu/i }) as HTMLInputElement).value
-      ).toContain("விளையாடலாமா")
+      expect((screen.getByRole("textbox", { name: /Vayu/i }) as HTMLInputElement).value).toContain(
+        "விளையாடலாமா"
+      )
     );
     expect(stopTrackSpy).toHaveBeenCalled();
   });

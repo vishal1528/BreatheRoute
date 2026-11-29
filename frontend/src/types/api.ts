@@ -1,21 +1,10 @@
 export type Language = "en" | "hi" | "ta" | "te" | "mr" | "ml";
 export type HouseholdMember = "kids" | "elderly" | "asthma_sensitive" | "pets";
-export type CommuteMode =
-  | "walk_cycle"
-  | "two_wheeler"
-  | "car"
-  | "metro_bus"
-  | "work_from_home";
+export type CommuteMode = "walk_cycle" | "two_wheeler" | "car" | "metro_bus" | "work_from_home";
 export type HomeType = "apartment" | "independent_house";
 export type CookingFuel = "lpg" | "induction" | "biomass";
 export type BudgetLevel = "low" | "medium" | "high";
-export type AQIBand =
-  | "good"
-  | "satisfactory"
-  | "moderate"
-  | "poor"
-  | "very_poor"
-  | "severe";
+export type AQIBand = "good" | "satisfactory" | "moderate" | "poor" | "very_poor" | "severe";
 export type ThemeBand = AQIBand | "neutral";
 export type VayuStep = "location" | "profile" | "plan" | "weekly" | "vision" | "share";
 export type CostTier = "free" | "low" | "higher";

@@ -56,6 +56,7 @@ KB_DIR = DATA_DIR / "kb"
 FONTS_DIR = DATA_DIR / "fonts"
 EMISSION_FACTORS_PATH = DATA_DIR / "emission_factors.json"
 DEMO_AQI_PATH = DATA_DIR / "demo_aqi.json"
+LOCALIZED_PLAN_TEXT_PATH = DATA_DIR / "localized_plan_text.json"
 PROJECT_ROOT = BASE_DIR.parent.parent
 FRONTEND_DIST_DIR = PROJECT_ROOT / "frontend" / "dist"
 

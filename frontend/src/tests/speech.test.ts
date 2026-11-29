@@ -134,14 +134,11 @@ describe("6-Language Speech Locale & Fallback Behavior", () => {
       addEventListener: vi.fn(),
       removeEventListener: vi.fn(),
     });
-    vi.stubGlobal(
-      "Audio",
-      function (this: Record<string, unknown>, src: string) {
-        createdSrc = src;
-        this.play = playSpy;
-        this.pause = pauseSpy;
-      }
-    );
+    vi.stubGlobal("Audio", function (this: Record<string, unknown>, src: string) {
+      createdSrc = src;
+      this.play = playSpy;
+      this.pause = pauseSpy;
+    });
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue({
@@ -180,15 +177,12 @@ describe("6-Language Speech Locale & Fallback Behavior", () => {
 
   it("sets SpeechRecognition.lang for all 6 languages and sends language_hint to /voice/transcribe", async () => {
     let capturedLang = "";
-    vi.stubGlobal(
-      "SpeechRecognition",
-      function (this: Record<string, unknown>) {
-        this.start = () => {
-          capturedLang = String(this.lang);
-        };
-        this.stop = vi.fn();
-      }
-    );
+    vi.stubGlobal("SpeechRecognition", function (this: Record<string, unknown>) {
+      this.start = () => {
+        capturedLang = String(this.lang);
+      };
+      this.stop = vi.fn();
+    });
 
     startVoiceRecognition("ta", vi.fn(), vi.fn());
     expect(capturedLang).toBe("ta-IN");
@@ -280,15 +274,12 @@ describe("6-Language Speech Locale & Fallback Behavior", () => {
     const onEnd = vi.fn();
     let triggerError!: (ev: { error: string }) => void;
 
-    vi.stubGlobal(
-      "SpeechRecognition",
-      function (this: Record<string, unknown>) {
-        this.start = () => {
-          triggerError = this.onerror as (ev: { error: string }) => void;
-        };
-        this.stop = vi.fn();
-      }
-    );
+    vi.stubGlobal("SpeechRecognition", function (this: Record<string, unknown>) {
+      this.start = () => {
+        triggerError = this.onerror as (ev: { error: string }) => void;
+      };
+      this.stop = vi.fn();
+    });
 
     startVoiceRecognition("ml", vi.fn(), onEnd, onError);
     triggerError({ error: "language-not-supported" });
@@ -304,39 +295,33 @@ describe("6-Language Speech Locale & Fallback Behavior", () => {
       addEventListener: vi.fn(),
       removeEventListener: vi.fn(),
     });
-    vi.stubGlobal(
-      "Audio",
-      function (this: Record<string, unknown>) {
-        this.play = vi.fn().mockRejectedValue(new DOMException("Blocked", "NotAllowedError"));
-        this.pause = vi.fn();
-      }
-    );
+    vi.stubGlobal("Audio", function (this: Record<string, unknown>) {
+      this.play = vi.fn().mockRejectedValue(new DOMException("Blocked", "NotAllowedError"));
+      this.pause = vi.fn();
+    });
 
     const startSpy = vi.fn();
     const stopSpy = vi.fn();
     const closeSpy = vi.fn().mockResolvedValue(undefined);
     let capturedNode = { onended: null as (() => void) | null };
-    vi.stubGlobal(
-      "AudioContext",
-      function (this: Record<string, unknown>) {
-        this.state = "running";
-        this.destination = {};
-        this.resume = vi.fn().mockResolvedValue(undefined);
-        this.close = closeSpy;
-        this.decodeAudioData = vi.fn().mockResolvedValue({ duration: 1.5 });
-        this.createBufferSource = () => {
-          const node = {
-            buffer: null,
-            connect: vi.fn(),
-            start: startSpy,
-            stop: stopSpy,
-            onended: null as (() => void) | null,
-          };
-          capturedNode = node;
-          return node;
+    vi.stubGlobal("AudioContext", function (this: Record<string, unknown>) {
+      this.state = "running";
+      this.destination = {};
+      this.resume = vi.fn().mockResolvedValue(undefined);
+      this.close = closeSpy;
+      this.decodeAudioData = vi.fn().mockResolvedValue({ duration: 1.5 });
+      this.createBufferSource = () => {
+        const node = {
+          buffer: null,
+          connect: vi.fn(),
+          start: startSpy,
+          stop: stopSpy,
+          onended: null as (() => void) | null,
         };
-      }
-    );
+        capturedNode = node;
+        return node;
+      };
+    });
 
     vi.stubGlobal(
       "fetch",
@@ -384,20 +369,20 @@ describe("6-Language Speech Locale & Fallback Behavior", () => {
       removeEventListener: vi.fn(),
     });
 
-    const audioInstances: Array<{ onended: (() => void) | null; play: ReturnType<typeof vi.fn> }> = [];
-    vi.stubGlobal(
-      "Audio",
-      function (this: Record<string, unknown>) {
-        const inst = {
-          onended: null as (() => void) | null,
-          onerror: null as (() => void) | null,
-          play: vi.fn().mockResolvedValue(undefined),
-          pause: vi.fn(),
-        };
-        Object.assign(this, inst);
-        audioInstances.push(this as unknown as { onended: (() => void) | null; play: ReturnType<typeof vi.fn> });
-      }
-    );
+    const audioInstances: Array<{ onended: (() => void) | null; play: ReturnType<typeof vi.fn> }> =
+      [];
+    vi.stubGlobal("Audio", function (this: Record<string, unknown>) {
+      const inst = {
+        onended: null as (() => void) | null,
+        onerror: null as (() => void) | null,
+        play: vi.fn().mockResolvedValue(undefined),
+        pause: vi.fn(),
+      };
+      Object.assign(this, inst);
+      audioInstances.push(
+        this as unknown as { onended: (() => void) | null; play: ReturnType<typeof vi.fn> }
+      );
+    });
 
     let resolveSeg2!: (val: unknown) => void;
     const fetchMock = vi
@@ -422,8 +407,7 @@ describe("6-Language Speech Locale & Fallback Behavior", () => {
       );
     vi.stubGlobal("fetch", fetchMock);
 
-    const longMalayalam =
-      "ഇന്ന് രാവിലെ ആറുമുതൽ ഒൻപതു വരെ വീടിനുള്ളിൽ തുടരുക. ".repeat(7);
+    const longMalayalam = "ഇന്ന് രാവിലെ ആറുമുതൽ ഒൻപതു വരെ വീടിനുള്ളിൽ തുടരുക. ".repeat(7);
     const onStart = vi.fn();
     const onEnd = vi.fn();
 
