@@ -8,6 +8,9 @@ import io
 import re
 from concurrent.futures import ThreadPoolExecutor
 
+import httpx
+
+from app.core.cache import TTLCache
 from app.core.config import Settings
 from app.core.logging import get_logger, log_event
 from app.core.security import sanitize_user_text
@@ -16,6 +19,11 @@ from app.models.profile import Language
 from app.models.voice import MAX_SPEAK_TEXT_CHARS, SpeakResponse, TranscribeResponse
 
 logger = get_logger("services.voice")
+
+_TTS_HTTP_CLIENT = httpx.Client(
+    timeout=4.0,
+    headers={"User-Agent": "Mozilla/5.0"},
+)
 
 ALLOWED_AUDIO_MIME_TYPES = frozenset(
     {
@@ -59,9 +67,13 @@ class VoiceService:
     """Handles multilingual STT and TTS with Gemini audio fallback."""
 
     def __init__(self, *, settings: Settings, llm_client: LLMClient) -> None:
-        """Initialize VoiceService with size limits and LLM client."""
+        """Initialize VoiceService with size limits, audio cache, and LLM client."""
         self.settings = settings
         self.llm_client = llm_client
+        self._speak_cache: TTLCache[tuple[bytes, str, str]] = TTLCache(
+            ttl_seconds=1800,
+            max_entries=128,
+        )
 
     async def transcribe(
         self,
@@ -103,7 +115,7 @@ class VoiceService:
             )
 
     @staticmethod
-    def _split_tts_chunks(text: str, max_chars: int = 380) -> list[str]:
+    def _split_tts_chunks(text: str, max_chars: int = 160) -> list[str]:
         """Split long speech text along sentence/clause boundaries for parallel gTTS fetch."""
         cleaned = " ".join(text.split())
         if len(cleaned) <= max_chars:
@@ -136,7 +148,23 @@ class VoiceService:
 
     @staticmethod
     def _fetch_gtts_chunk(chunk: str, lang_code: str) -> bytes:
-        """Fetch one gTTS MP3 chunk synchronously."""
+        """Fetch one MP3 chunk using pooled HTTP keep-alive, falling back to gTTS."""
+        if len(chunk) <= 180:
+            try:
+                resp = _TTS_HTTP_CLIENT.get(
+                    "https://translate.google.com/translate_tts",
+                    params={
+                        "ie": "UTF-8",
+                        "tl": lang_code,
+                        "q": chunk,
+                        "client": "tw-ob",
+                    },
+                )
+                if resp.status_code == 200 and resp.content:
+                    return resp.content
+            except Exception as exc:
+                log_event(logger, "voice_fast_tts_fallback", reason=type(exc).__name__)
+
         from gtts import gTTS  # type: ignore[import-untyped]
 
         buf = io.BytesIO()
@@ -151,13 +179,27 @@ class VoiceService:
             return b""
         if len(chunks) == 1:
             return cls._fetch_gtts_chunk(chunks[0], lang_code)
-        with ThreadPoolExecutor(max_workers=min(4, len(chunks))) as pool:
+        with ThreadPoolExecutor(max_workers=min(6, len(chunks))) as pool:
             parts = list(pool.map(lambda c: cls._fetch_gtts_chunk(c, lang_code), chunks))
         return b"".join(parts)
 
     async def synthesize(self, text: str, language: Language) -> SpeakResponse:
-        """Generate Gemini TTS or gTTS audio, returning a localized notice if offline."""
+        """Generate Gemini TTS or cached/parallel gTTS audio smoothly."""
         cleaned = sanitize_user_text(text, max_length=MAX_SPEAK_TEXT_CHARS)
+        cache_key = f"{language.value}:{cleaned}"
+        cached = self._speak_cache.get(cache_key)
+        if cached is not None:
+            c_bytes, c_mime, c_mode = cached
+            return SpeakResponse(
+                audio_base64=base64.b64encode(c_bytes).decode("ascii"),
+                mime_type=c_mime,
+                use_browser_tts=False,
+                language=language,
+                text=cleaned,
+                unavailable_reason=None,
+                generation_mode=c_mode,
+            )
+
         audio_bytes, mime_type, mode = await self.llm_client.synthesize_speech(
             text=cleaned,
             language=language,
@@ -182,6 +224,7 @@ class VoiceService:
                 )
 
         if audio_bytes:
+            self._speak_cache.set(cache_key, (audio_bytes, mime_type, mode))
             return SpeakResponse(
                 audio_base64=base64.b64encode(audio_bytes).decode("ascii"),
                 mime_type=mime_type,

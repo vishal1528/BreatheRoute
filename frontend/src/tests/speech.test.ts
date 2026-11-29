@@ -11,6 +11,7 @@ import type { Language } from "../types/api";
 
 describe("6-Language Speech Locale & Fallback Behavior", () => {
   beforeEach(() => {
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
     stopAllSpeech();
   });
@@ -372,5 +373,91 @@ describe("6-Language Speech Locale & Fallback Behavior", () => {
     capturedNode.onended?.();
     expect(onEnd).toHaveBeenCalledTimes(1);
     expect(closeSpy).toHaveBeenCalled();
+  });
+
+  it("starts reading first segment immediately while prefetching long plan segments", async () => {
+    vi.stubGlobal("speechSynthesis", {
+      getVoices: () => [{ lang: "en-IN", name: "English Only" } as SpeechSynthesisVoice],
+      speak: vi.fn(),
+      cancel: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+
+    const audioInstances: Array<{ onended: (() => void) | null; play: ReturnType<typeof vi.fn> }> = [];
+    vi.stubGlobal(
+      "Audio",
+      function (this: Record<string, unknown>) {
+        const inst = {
+          onended: null as (() => void) | null,
+          onerror: null as (() => void) | null,
+          play: vi.fn().mockResolvedValue(undefined),
+          pause: vi.fn(),
+        };
+        Object.assign(this, inst);
+        audioInstances.push(this as unknown as { onended: (() => void) | null; play: ReturnType<typeof vi.fn> });
+      }
+    );
+
+    let resolveSeg2!: (val: unknown) => void;
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          audio_base64: "c2VnMQ==",
+          mime_type: "audio/mpeg",
+          use_browser_tts: false,
+          language: "ml",
+          text: "seg1",
+          unavailable_reason: null,
+          generation_mode: "gtts",
+        }),
+      })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveSeg2 = resolve;
+          })
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const longMalayalam =
+      "ഇന്ന് രാവിലെ ആറുമുതൽ ഒൻപതു വരെ വീടിനുള്ളിൽ തുടരുക. ".repeat(7);
+    const onStart = vi.fn();
+    const onEnd = vi.fn();
+
+    await speakTextSmart({
+      text: longMalayalam,
+      language: "ml",
+      unavailableMessage: "Unavailable",
+      onStart,
+      onEnd,
+      onUnavailable: vi.fn(),
+    });
+
+    // Segment 1 started immediately BEFORE Segment 2 fetch even resolved!
+    expect(onStart).toHaveBeenCalledTimes(1);
+    expect(audioInstances).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(onEnd).not.toHaveBeenCalled();
+
+    // Now Segment 2 finishes downloading and Segment 1 ends -> chains seamlessly
+    resolveSeg2({
+      ok: true,
+      json: async () => ({
+        audio_base64: "c2VnMg==",
+        mime_type: "audio/mpeg",
+        use_browser_tts: false,
+        language: "ml",
+        text: "seg2",
+        unavailable_reason: null,
+        generation_mode: "gtts",
+      }),
+    });
+    audioInstances[0].onended?.();
+    await vi.waitFor(() => expect(audioInstances).toHaveLength(2));
+    audioInstances[1].onended?.();
+    expect(onEnd).toHaveBeenCalledTimes(1);
   });
 });

@@ -27,6 +27,7 @@ async def test_phase1_happy_paths_health_aqi_plan_weekly_chat_and_stream() -> No
         assert health_resp.headers["X-Content-Type-Options"] == "nosniff"
         assert health_resp.headers["X-Frame-Options"] == "DENY"
         assert "default-src 'self'" in health_resp.headers["Content-Security-Policy"]
+        assert "media-src 'self' data: blob:" in health_resp.headers["Content-Security-Policy"]
 
         aqi_resp = await client.get("/api/v1/aqi", params={"query": "Anand Vihar"})
         assert aqi_resp.status_code == 200

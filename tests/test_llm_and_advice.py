@@ -555,3 +555,11 @@ async def test_plan_cache_isolates_cities_and_tops_up_short_gemini_hack_list(
     assert plan_mumbai.cache_hit is False
     assert "Mumbai" in plan_mumbai.headline
     assert "delhi" not in plan_mumbai.model_dump_json().lower().replace("iit delhi", "")
+
+    assert GeminiLLMClient._thinking_config("gemini-3.1-flash-lite-preview") is not None
+    assert GeminiLLMClient._thinking_config("gemini-flash-lite-latest") is None
+    assert await client.synthesize_speech(text="வணக்கம்", language=Language.TA) == (
+        None,
+        "audio/wav",
+        "gemini_tts_unavailable",
+    )

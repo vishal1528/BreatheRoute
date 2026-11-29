@@ -65,7 +65,7 @@ export function stopAllSpeech(): void {
     activeAudioSource = null;
   }
   if (activeAudioCtx) {
-    void activeAudioCtx.close().catch(() => undefined);
+    void activeAudioCtx.close()?.catch?.(() => undefined);
     activeAudioCtx = null;
   }
   speechStopListeners.forEach((cb) => cb());
@@ -115,6 +115,138 @@ export function findVoiceForLocale(
   return prefix ?? null;
 }
 
+export function splitSpeechSegments(
+  text: string,
+  firstMaxChars = 160,
+  restMaxChars = 320
+): string[] {
+  const cleaned = text.replace(/\s+/g, " ").trim();
+  if (!cleaned) return [];
+  if (cleaned.length <= 280) return [cleaned];
+
+  const sentences = cleaned
+    .split(/(?<=[.!?।\n])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const segments: string[] = [];
+  let current = "";
+
+  const pushCurrent = () => {
+    if (current) {
+      segments.push(current);
+      current = "";
+    }
+  };
+
+  for (const sent of sentences) {
+    const limit = segments.length === 0 ? firstMaxChars : restMaxChars;
+    if (sent.length > limit) {
+      pushCurrent();
+      for (const word of sent.split(" ")) {
+        const curLimit = segments.length === 0 ? firstMaxChars : restMaxChars;
+        if (`${current} ${word}`.trim().length <= curLimit) {
+          current = `${current} ${word}`.trim();
+        } else {
+          pushCurrent();
+          current = word.slice(0, restMaxChars);
+        }
+      }
+      pushCurrent();
+      continue;
+    }
+    if (`${current} ${sent}`.trim().length <= limit) {
+      current = `${current} ${sent}`.trim();
+    } else {
+      pushCurrent();
+      current = sent;
+    }
+  }
+  pushCurrent();
+  return segments;
+}
+
+async function startSingleAudioPlayback(params: {
+  audioBase64: string;
+  mimeType: string;
+  reqSeq: number;
+  unlockedCtx: AudioContext | null;
+  closeCtxOnEnd: boolean;
+  onStart: () => void;
+  onEnded: () => void;
+  onPlaybackError: () => void;
+}): Promise<void> {
+  const {
+    audioBase64,
+    mimeType,
+    reqSeq,
+    unlockedCtx,
+    closeCtxOnEnd,
+    onStart,
+    onEnded,
+    onPlaybackError,
+  } = params;
+  if (reqSeq !== speechRequestSeq) return;
+
+  const cleanupCtx = () => {
+    if (closeCtxOnEnd && unlockedCtx && activeAudioCtx === unlockedCtx) {
+      void unlockedCtx.close()?.catch?.(() => undefined);
+      activeAudioCtx = null;
+    }
+  };
+
+  const audio = new Audio(`data:${mimeType};base64,${audioBase64}`);
+  activeAudio = audio;
+  let playStarted = false;
+
+  audio.onended = () => {
+    if (activeAudio === audio) activeAudio = null;
+    cleanupCtx();
+    if (reqSeq === speechRequestSeq) onEnded();
+  };
+  audio.onerror = () => {
+    if (activeAudio === audio) activeAudio = null;
+    if (playStarted && reqSeq === speechRequestSeq) {
+      cleanupCtx();
+      onPlaybackError();
+    }
+  };
+
+  try {
+    await audio.play();
+    playStarted = true;
+    onStart();
+    if (closeCtxOnEnd && unlockedCtx && activeAudioCtx === unlockedCtx) {
+      void unlockedCtx.close()?.catch?.(() => undefined);
+      activeAudioCtx = null;
+    }
+  } catch (playErr) {
+    if (activeAudio === audio) activeAudio = null;
+    if (reqSeq !== speechRequestSeq) return;
+    if (unlockedCtx) {
+      try {
+        const decoded = await unlockedCtx.decodeAudioData(base64ToArrayBuffer(audioBase64));
+        if (reqSeq !== speechRequestSeq) return;
+        const srcNode = unlockedCtx.createBufferSource();
+        srcNode.buffer = decoded;
+        srcNode.connect(unlockedCtx.destination);
+        activeAudioSource = srcNode;
+        srcNode.onended = () => {
+          if (activeAudioSource === srcNode) activeAudioSource = null;
+          cleanupCtx();
+          if (reqSeq === speechRequestSeq) onEnded();
+        };
+        onStart();
+        srcNode.start(0);
+        return;
+      } catch {
+        // Fall through to throw playErr
+      }
+    }
+    cleanupCtx();
+    throw playErr;
+  }
+}
+
 export async function speakTextSmart(params: {
   text: string;
   language: Language;
@@ -129,7 +261,7 @@ export async function speakTextSmart(params: {
   const controller = new AbortController();
   activeSpeechAbort = controller;
 
-  // Unlock an AudioContext synchronously during the user click gesture so long MP3 responses
+  // Unlock an AudioContext synchronously during the user click gesture so sequential segments
   // never hit browser autoplay expiration (NotAllowedError).
   const AudioCtxCtor =
     typeof window !== "undefined"
@@ -141,7 +273,7 @@ export async function speakTextSmart(params: {
     try {
       unlockedCtx = new AudioCtxCtor();
       if (unlockedCtx.state === "suspended") {
-        void unlockedCtx.resume().catch(() => undefined);
+        void unlockedCtx.resume()?.catch?.(() => undefined);
       }
       activeAudioCtx = unlockedCtx;
     } catch {
@@ -165,7 +297,7 @@ export async function speakTextSmart(params: {
   if (canUseBrowser) {
     activeSpeechAbort = null;
     if (unlockedCtx && activeAudioCtx === unlockedCtx) {
-      void unlockedCtx.close().catch(() => undefined);
+      void unlockedCtx.close()?.catch?.(() => undefined);
       activeAudioCtx = null;
     }
     const utterance = new SpeechSynthesisUtterance(text);
@@ -185,68 +317,116 @@ export async function speakTextSmart(params: {
     return;
   }
 
-  // Fallback to backend /api/v1/voice/speak (Gemini TTS / gTTS) with exact language parameter.
+  // Pipelined backend TTS: fetch short first segment immediately (~1s startup),
+  // start speaking right away, and prefetch remaining segments in parallel.
+  const segments = splitSpeechSegments(text);
+  if (segments.length === 0) {
+    onEnd();
+    return;
+  }
+
   try {
-    const res = await requestSpeechAudio(text, language, controller.signal);
+    let notifiedStart = false;
+    const notifyStartedOnce = () => {
+      if (!notifiedStart) {
+        notifiedStart = true;
+        onStart?.();
+      }
+    };
+
+    const firstRes = await requestSpeechAudio(segments[0], language, controller.signal);
     if (reqSeq !== speechRequestSeq) {
       return;
     }
-    if (res.audio_base64) {
-      const audio = new Audio(`data:${res.mime_type};base64,${res.audio_base64}`);
-      activeAudio = audio;
-      audio.onended = () => {
-        if (activeAudio === audio) activeAudio = null;
-        if (reqSeq === speechRequestSeq) onEnd();
-      };
-      audio.onerror = () => {
-        if (activeAudio === audio) activeAudio = null;
+    if (!firstRes.audio_base64) {
+      onEnd();
+      onUnavailable(firstRes.unavailable_reason || unavailableMessage);
+      return;
+    }
+
+    // Prefetch remaining segments while Segment 0 begins speaking immediately (~1s startup).
+    const restPromises = segments
+      .slice(1)
+      .map((seg) =>
+        requestSpeechAudio(seg, language, controller.signal).catch(() => null)
+      );
+
+    const playSegmentAt = async (restIdx: number): Promise<void> => {
+      if (reqSeq !== speechRequestSeq) return;
+      if (restIdx >= restPromises.length) {
+        if (unlockedCtx && activeAudioCtx === unlockedCtx) {
+          void unlockedCtx.close()?.catch?.(() => undefined);
+          activeAudioCtx = null;
+        }
+        onEnd();
+        return;
+      }
+      const nextRes = await restPromises[restIdx];
+      if (reqSeq !== speechRequestSeq) return;
+      if (!nextRes?.audio_base64) {
+        if (unlockedCtx && activeAudioCtx === unlockedCtx) {
+          void unlockedCtx.close()?.catch?.(() => undefined);
+          activeAudioCtx = null;
+        }
+        onEnd();
+        return;
+      }
+      const isLast = restIdx === restPromises.length - 1;
+      try {
+        await startSingleAudioPlayback({
+          audioBase64: nextRes.audio_base64,
+          mimeType: nextRes.mime_type,
+          reqSeq,
+          unlockedCtx,
+          closeCtxOnEnd: isLast,
+          onStart: notifyStartedOnce,
+          onEnded: () => {
+            void playSegmentAt(restIdx + 1);
+          },
+          onPlaybackError: () => {
+            if (reqSeq === speechRequestSeq) {
+              onEnd();
+              onUnavailable(unavailableMessage);
+            }
+          },
+        });
+      } catch {
         if (reqSeq === speechRequestSeq) {
           onEnd();
           onUnavailable(unavailableMessage);
         }
-      };
-      onStart?.();
-      try {
-        await audio.play();
-        if (unlockedCtx && activeAudioCtx === unlockedCtx) {
-          void unlockedCtx.close().catch(() => undefined);
-          activeAudioCtx = null;
-        }
-        return;
-      } catch (playErr) {
-        if (activeAudio === audio) activeAudio = null;
-        if (
-          unlockedCtx &&
-          playErr instanceof DOMException &&
-          playErr.name === "NotAllowedError"
-        ) {
-          const decoded = await unlockedCtx.decodeAudioData(base64ToArrayBuffer(res.audio_base64));
-          if (reqSeq !== speechRequestSeq) return;
-          const srcNode = unlockedCtx.createBufferSource();
-          srcNode.buffer = decoded;
-          srcNode.connect(unlockedCtx.destination);
-          activeAudioSource = srcNode;
-          srcNode.onended = () => {
-            if (activeAudioSource === srcNode) activeAudioSource = null;
-            if (activeAudioCtx === unlockedCtx) {
-              void unlockedCtx.close().catch(() => undefined);
-              activeAudioCtx = null;
-            }
-            if (reqSeq === speechRequestSeq) onEnd();
-          };
-          srcNode.start(0);
+      }
+    };
+
+    const singleSegment = restPromises.length === 0;
+    await startSingleAudioPlayback({
+      audioBase64: firstRes.audio_base64,
+      mimeType: firstRes.mime_type,
+      reqSeq,
+      unlockedCtx,
+      closeCtxOnEnd: singleSegment,
+      onStart: notifyStartedOnce,
+      onEnded: () => {
+        if (singleSegment) {
+          if (reqSeq === speechRequestSeq) onEnd();
           return;
         }
-        throw playErr;
-      }
-    }
-    if (reqSeq === speechRequestSeq) {
-      onEnd();
-      onUnavailable(res.unavailable_reason || unavailableMessage);
-    }
+        void playSegmentAt(0);
+      },
+      onPlaybackError: () => {
+        if (reqSeq === speechRequestSeq) {
+          onEnd();
+          onUnavailable(unavailableMessage);
+        }
+      },
+    });
   } catch (err) {
     if (activeAudio) {
       activeAudio = null;
+    }
+    if (unlockedCtx && activeAudioCtx === unlockedCtx) {
+      void unlockedCtx.close()?.catch?.(() => undefined);
+      activeAudioCtx = null;
     }
     if (err instanceof DOMException && err.name === "AbortError") {
       return;

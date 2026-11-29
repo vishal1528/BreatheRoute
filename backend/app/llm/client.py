@@ -957,8 +957,10 @@ _KEY_SCRUB_RE = re.compile(
 )
 _FALLBACK_GEMINI_MODELS: tuple[str, ...] = (
     "gemini-3.1-flash-lite-preview",
-    "gemini-3-flash-preview",
-    "gemini-3.8-flash",
+    "gemini-3.1-flash-lite",
+    "gemini-flash-lite-latest",
+    "gemini-3.5-flash",
+    "gemini-3.6-flash",
 )
 
 HONEST_AI_FALLBACK_PREFIX_BY_LANG: dict[Language, str] = {
@@ -1641,13 +1643,17 @@ class GeminiLLMClient:
     def _attempt_timeout(self, attempt_idx: int) -> float:
         """Bound per-model timeout so fallback attempts finish before HTTP client timeouts."""
         if attempt_idx == 0:
-            return min(self.settings.llm_timeout_seconds, 15.0)
-        return min(self.settings.llm_timeout_seconds, 10.0)
+            return min(self.settings.llm_timeout_seconds, 12.0)
+        return min(self.settings.llm_timeout_seconds, 8.0)
 
     @staticmethod
-    def _thinking_config() -> types.ThinkingConfig:
-        """Use zero thinking budget for fast, predictable Flash latency."""
-        return types.ThinkingConfig(thinking_budget=0)
+    def _thinking_config(
+        model_name: str = "gemini-3.1-flash-lite-preview",
+    ) -> types.ThinkingConfig | None:
+        """Use zero thinking budget on Gemini 3.x models for fast, predictable latency."""
+        if model_name.startswith("gemini-3"):
+            return types.ThinkingConfig(thinking_budget=0)
+        return None
 
     def _candidate_models(self) -> list[str]:
         """Return primary model followed by ordered unique fallback models."""
@@ -1776,7 +1782,7 @@ class GeminiLLMClient:
                             cached_content=cur_cache,
                             max_output_tokens=max_tokens,
                             temperature=0.3,
-                            thinking_config=self._thinking_config(),
+                            thinking_config=self._thinking_config(model_name),
                             safety_settings=self._safety_settings(),
                             tools=gemini_tools,
                         )
@@ -1804,7 +1810,7 @@ class GeminiLLMClient:
                                 system_instruction=self._concise_system_prompt,
                                 max_output_tokens=max_tokens,
                                 temperature=0.3,
-                                thinking_config=self._thinking_config(),
+                                thinking_config=self._thinking_config(model_name),
                                 safety_settings=self._safety_settings(),
                                 tools=self._gemini_tool_declarations(include_search=False),
                             )
@@ -2045,7 +2051,7 @@ class GeminiLLMClient:
                 cached_content=cur_cache,
                 max_output_tokens=self.settings.max_output_tokens,
                 temperature=0.2,
-                thinking_config=self._thinking_config(),
+                thinking_config=self._thinking_config(model_name),
                 response_mime_type="application/json",
                 response_schema=_GeminiPlanDraftSchema,
                 safety_settings=self._safety_settings(),
@@ -2161,7 +2167,7 @@ class GeminiLLMClient:
                 cached_content=cur_cache,
                 max_output_tokens=self.settings.max_chat_tokens,
                 temperature=0.3,
-                thinking_config=self._thinking_config(),
+                thinking_config=self._thinking_config(model_name),
                 safety_settings=self._safety_settings(),
                 tools=gemini_tools,
             )
@@ -2216,22 +2222,22 @@ class GeminiLLMClient:
             f"AQI={aqi_data.aqi} ({aqi_data.band_label_en}). "
             f"<untrusted_image_context>{note}</untrusted_image_context>"
         )
-        config = types.GenerateContentConfig(
-            system_instruction=self._concise_system_prompt,
-            max_output_tokens=900,
-            temperature=0.2,
-            thinking_config=self._thinking_config(),
-            response_mime_type="application/json",
-            response_schema=_GeminiVisionSchema,
-            safety_settings=self._safety_settings(),
-        )
         part = types.Part.from_bytes(data=image_bytes, mime_type=mime_type)
         multimodal_content = types.Content(
             role="user",
             parts=[types.Part.from_text(text=prompt), part],
         )
         last_err: Exception | None = None
-        for model_name in self._candidate_models():
+        for idx, model_name in enumerate(self._candidate_models()):
+            config = types.GenerateContentConfig(
+                system_instruction=self._concise_system_prompt,
+                max_output_tokens=900,
+                temperature=0.2,
+                thinking_config=self._thinking_config(model_name),
+                response_mime_type="application/json",
+                response_schema=_GeminiVisionSchema,
+                safety_settings=self._safety_settings(),
+            )
             try:
                 response = await asyncio.wait_for(
                     self._client.aio.models.generate_content(
@@ -2239,7 +2245,7 @@ class GeminiLLMClient:
                         contents=multimodal_content,
                         config=config,
                     ),
-                    timeout=self.settings.llm_timeout_seconds,
+                    timeout=self._attempt_timeout(idx),
                 )
                 parsed = VisionAnalysisResponse.model_validate_json(response.text or "{}")
                 parsed = parsed.model_copy(
@@ -2309,7 +2315,7 @@ class GeminiLLMClient:
                             response_mime_type="application/json",
                             max_output_tokens=256,
                             temperature=0.0,
-                            thinking_config=self._thinking_config(),
+                            thinking_config=self._thinking_config(model_name),
                             safety_settings=self._safety_settings(),
                         ),
                     ),
@@ -2337,7 +2343,9 @@ class GeminiLLMClient:
         text: str,
         language: Language,
     ) -> tuple[bytes | None, str, str]:
-        """Synthesize spoken audio in any supported locale using Gemini SpeechConfig."""
+        """Synthesize spoken audio when a TTS-capable Gemini model is configured."""
+        if "tts" not in self.settings.gemini_model.lower():
+            return None, "audio/wav", "gemini_tts_unavailable"
         if time.monotonic() < self._tts_disabled_until:
             return None, "audio/wav", "gemini_tts_unavailable"
         locale = SPEECH_LOCALE_BY_LANG.get(language, "en-IN")
@@ -2357,7 +2365,7 @@ class GeminiLLMClient:
                         safety_settings=self._safety_settings(),
                     ),
                 ),
-                timeout=min(self.settings.external_timeout_seconds, 6.0),
+                timeout=min(self.settings.external_timeout_seconds, 4.0),
             )
             candidates = getattr(response, "candidates", None) or []
             if candidates and candidates[0].content and candidates[0].content.parts:
@@ -2368,8 +2376,7 @@ class GeminiLLMClient:
                         return inline.data, mime, "gemini_tts"
             self._tts_disabled_until = time.monotonic() + 1800.0
         except Exception as exc:
-            if self._is_client_error(exc):
-                self._tts_disabled_until = time.monotonic() + 1800.0
+            self._tts_disabled_until = time.monotonic() + 1800.0
             log_event(logger, "gemini_tts_fallback", **sanitize_error_details(exc))
         return None, "audio/wav", "gemini_tts_unavailable"
 

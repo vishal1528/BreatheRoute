@@ -230,6 +230,26 @@ async def test_voice_speak_handles_long_daily_plan_and_gtts_for_all_languages(
             assert body["unavailable_reason"] is None
             assert base64.b64decode(body["audio_base64"]).startswith(f"ID3-{lang}-".encode())
 
+        # Second identical call hits VoiceService._speak_cache cleanly
+        cached_resp = await client.post(
+            "/api/v1/voice/speak",
+            json={"text": "Clean air guidance sample.", "language": "ml"},
+        )
+        assert cached_resp.status_code == 200
+        assert cached_resp.json()["generation_mode"] == "gtts"
+
+
+def test_fetch_gtts_chunk_uses_pooled_fast_endpoint_when_200(monkeypatch) -> None:
+    """_fetch_gtts_chunk returns fast keep-alive MP3 bytes when endpoint succeeds."""
+    from app.services import voice as voice_mod
+
+    class FakeResp:
+        status_code = 200
+        content = b"ID3fastmp3"
+
+    monkeypatch.setattr(voice_mod._TTS_HTTP_CLIENT, "get", lambda *a, **kw: FakeResp())
+    assert voice_mod.VoiceService._fetch_gtts_chunk("வணக்கம்", "ta") == b"ID3fastmp3"
+
 
 @pytest.mark.asyncio
 async def test_card_renders_all_six_languages_without_missing_glyphs() -> None:
