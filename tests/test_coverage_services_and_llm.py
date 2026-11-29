@@ -702,3 +702,370 @@ async def test_gemini_client_media_judge_and_fallbacks(
             question=q, aqi_data=None, profile=profile, tools=dispatcher, location="Delhi"
         )
         assert r1 and r2
+
+
+@pytest.mark.asyncio
+async def test_aqi_openaq_and_resolver_edge_branches(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Cover OpenAQ coord/empty-payload guards and resolver coordinate/alias lookups."""
+    from app.services import aqi_openaq, aqi_resolver
+
+    demo_data = {
+        "default_location": "delhi-ncr",
+        "locations": {
+            "delhi-ncr": {
+                "location_name": "Delhi-NCR (Anand Vihar)",
+                "grid_lat": 28.6139,
+                "grid_lon": 77.209,
+                "aqi": 360,
+                "pm25": 200,
+                "pm10": 320,
+            },
+            "bengaluru": {
+                "location_name": "Bengaluru (Indiranagar)",
+                "grid_lat": 12.9716,
+                "grid_lon": 77.5946,
+                "aqi": 92,
+                "pm25": 32,
+                "pm10": 68,
+            },
+        },
+    }
+
+    # Resolver branches: substring city key, location_name word match, coords, far coords, pin miss
+    assert (
+        aqi_resolver.find_demo_entry_for_query(demo_data, "Sector 29 bengaluru east")[0]
+        == "bengaluru"
+    )
+    assert aqi_resolver.find_demo_entry_for_query(demo_data, "Indiranagar")[0] == "bengaluru"
+    near_name, _ = aqi_resolver.lookup_demo_entry(
+        demo_data, query=None, grid_lat=28.62, grid_lon=77.20
+    )
+    assert "Delhi" in near_name
+    with pytest.raises(AQILocationUnresolvableError):
+        aqi_resolver.lookup_demo_entry(demo_data, query=None, grid_lat=0.0, grid_lon=0.0)
+    with pytest.raises(AQILocationUnresolvableError):
+        aqi_resolver.lookup_demo_entry(
+            demo_data,
+            query="999999",
+            grid_lat=None,
+            grid_lon=None,
+            pin_match=("missing-key", "Nowhere", "999999", False),
+        )
+    default_name, _ = aqi_resolver.lookup_demo_entry(
+        demo_data, query=None, grid_lat=None, grid_lon=None
+    )
+    assert "Delhi" in default_name
+
+    # OpenAQ branch coverage
+    assert aqi_openaq._resolve_openaq_coords(
+        demo_data, query=None, grid_lat=19.0, grid_lon=72.8, demo_key=None
+    ) == (19.0, 72.8)
+    assert (
+        aqi_openaq._resolve_openaq_coords(
+            demo_data, query=None, grid_lat=None, grid_lon=None, demo_key=None
+        )
+        is None
+    )
+
+    cfg = Settings(demo_mode=False, openaq_api_key="test-openaq-key")
+    assert (
+        await aqi_openaq.fetch_openaq(
+            settings=cfg,
+            external_client=None,
+            demo_data=demo_data,
+            query="AtlantisUnknownPlace",
+            grid_lat=None,
+            grid_lon=None,
+        )
+        is None
+    )
+
+    responses: list[dict[str, Any]] = [
+        {"results": []},
+        {"results": [{"name": "NoIdStation"}]},
+        {"results": [{"id": 10, "name": "Delhi"}]},
+        {"results": []},
+        {"results": [{"id": 10, "name": "Delhi"}]},
+        {
+            "results": [
+                "bad-item",
+                {"parameter": "pm25", "value": True},
+                {"parameter": "o3", "value": 40},
+            ]
+        },
+    ]
+
+    async def fake_request_json(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
+        return responses.pop(0)
+
+    monkeypatch.setattr(aqi_openaq, "request_json", fake_request_json)
+    assert (
+        await aqi_openaq.fetch_openaq(
+            settings=cfg,
+            external_client=None,
+            demo_data=demo_data,
+            query="Delhi",
+            grid_lat=28.6,
+            grid_lon=77.2,
+        )
+        is None
+    )
+    assert (
+        await aqi_openaq.fetch_openaq(
+            settings=cfg,
+            external_client=None,
+            demo_data=demo_data,
+            query="Delhi",
+            grid_lat=28.6,
+            grid_lon=77.2,
+        )
+        is None
+    )
+    assert (
+        await aqi_openaq.fetch_openaq(
+            settings=cfg,
+            external_client=None,
+            demo_data=demo_data,
+            query="Delhi",
+            grid_lat=28.6,
+            grid_lon=77.2,
+        )
+        is None
+    )
+    assert (
+        await aqi_openaq.fetch_openaq(
+            settings=cfg,
+            external_client=None,
+            demo_data=demo_data,
+            query="Delhi",
+            grid_lat=28.6,
+            grid_lon=77.2,
+        )
+        is None
+    )
+
+
+@pytest.mark.asyncio
+async def test_aqi_waqi_search_fallback_and_uid_error_branches(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Cover WAQI malformed pollutant/time payloads, UID error fallback, and India suffix retry."""
+    from app.services import aqi_waqi
+
+    assert aqi_waqi.parse_waqi_aqi(True) is None
+    assert aqi_waqi.parse_waqi_aqi("-") is None
+
+    bad_payload = {
+        "status": "ok",
+        "data": {
+            "aqi": 150,
+            "iaqi": {"pm25": {"v": True}, "pm10": "invalid"},
+            "time": "not-a-dict",
+            "city": "not-a-dict",
+        },
+    }
+    monkeypatch.setattr(aqi_waqi, "request_json", lambda *_a, **_kw: _async_return(bad_payload))
+    parsed = await aqi_waqi.fetch_waqi_feed_payload(
+        "https://api.waqi.info/feed/delhi/",
+        settings=Settings(demo_mode=False),
+        external_client=None,
+        token="tok",
+        fallback_name="Delhi",
+        resolved_pin=None,
+        grid_lat=None,
+        grid_lon=None,
+    )
+    assert parsed is not None and parsed.location_name == "Delhi"
+
+    # Search where matches is non-list
+    monkeypatch.setattr(
+        aqi_waqi, "request_json", lambda *_a, **_kw: _async_return({"status": "ok", "data": "bad"})
+    )
+    assert (
+        await aqi_waqi.search_waqi_keyword(
+            keyword="Kochi",
+            settings=Settings(demo_mode=False),
+            external_client=None,
+            token="tok",
+            fallback_query="Kochi",
+            resolved_pin=None,
+            require_india=True,
+        )
+        is None
+    )
+
+    # Search item with UID enrichment raising TimeoutError falls back to search item AQI
+    async def fake_search_then_uid_fail(url: str, **_kw: Any) -> dict[str, Any]:
+        if "/feed/@" in url:
+            raise TimeoutError("UID feed slow")
+        return {
+            "status": "ok",
+            "data": [
+                "bad-entry",
+                {"aqi": "80", "station": {"name": "Other Town, India"}},
+                {
+                    "uid": 999,
+                    "aqi": "88",
+                    "station": {"name": "Ernakulam, Kerala, India", "geo": [9.93, 76.26]},
+                    "time": {"stime": "2026-01-01T10:00:00Z"},
+                },
+            ],
+        }
+
+    monkeypatch.setattr(aqi_waqi, "request_json", fake_search_then_uid_fail)
+    uid_fallback = await aqi_waqi.search_waqi_keyword(
+        keyword="Ernakulam India",
+        settings=Settings(demo_mode=False),
+        external_client=None,
+        token="tok",
+        fallback_query="Ernakulam",
+        resolved_pin=None,
+        require_india=True,
+        must_match_query=True,
+    )
+    assert uid_fallback is not None and uid_fallback.aqi == 88
+
+    # _fetch_waqi_india_fallbacks returns match via India search and None when unknown
+    async def fake_india_search_hit(*_args: Any, **_kwargs: Any) -> AQIData:
+        return _sample_aqi()
+
+    monkeypatch.setattr(aqi_waqi, "search_waqi_keyword", fake_india_search_hit)
+    assert (
+        await aqi_waqi._fetch_waqi_india_fallbacks(
+            safe_query="Kochi",
+            settings=Settings(demo_mode=False),
+            external_client=None,
+            token="tok",
+            resolved_pin="682001",
+            nearby_kerala=None,
+        )
+        is not None
+    )
+    monkeypatch.setattr(aqi_waqi, "search_waqi_keyword", lambda *_a, **_kw: _async_return(None))
+    assert (
+        await aqi_waqi._fetch_waqi_india_fallbacks(
+            safe_query="UnknownVillage",
+            settings=Settings(demo_mode=False),
+            external_client=None,
+            token="tok",
+            resolved_pin=None,
+            nearby_kerala=None,
+        )
+        is None
+    )
+
+
+async def _async_return(value: Any) -> Any:
+    return value
+
+
+@pytest.mark.asyncio
+async def test_gemini_client_media_failure_paths_and_plan_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Cover context caching, Gemini candidate exhaustion, media errors, and plan HTTP errors."""
+    cfg = Settings(
+        demo_mode=False,
+        gemini_api_key="AIzaDummyKeyForTest1234567890",
+        enable_context_caching=True,
+        gemini_fallback_models=["gemini-2.5-flash"],
+    )
+    client = GeminiLLMClient(cfg, kb_context="CPCB advisory facts.")
+    aqi = _sample_aqi()
+    profile = HouseholdProfile()
+    dispatcher = ToolDispatcher(
+        aqi_service=AQIService(cfg),
+        impact_calculator=ImpactCalculator(),
+        rag_index=KnowledgeBaseIndex(),
+    )
+
+    # Context cache creation hit & reuse
+    async def fake_cache_create(**_kw: Any) -> Any:
+        return SimpleNamespace(name="cachedContents/br-test-cache")
+
+    monkeypatch.setattr(client._client.aio.caches, "create", fake_cache_create)
+    assert await client._get_or_create_context_cache() == "cachedContents/br-test-cache"
+    assert await client._get_or_create_context_cache() == "cachedContents/br-test-cache"
+
+    # Disable context caching returns None
+    no_cache_client = GeminiLLMClient(
+        Settings(
+            demo_mode=False,
+            gemini_api_key="AIzaDummyKeyForTest1234567890",
+            enable_context_caching=False,
+        ),
+        kb_context="",
+    )
+    assert await no_cache_client._get_or_create_context_cache() is None
+
+    # Exhaust structured plan candidates when validation bounds fail
+    async def fail_plan(**_kw: Any) -> Any:
+        raise ValueError("LLM draft violated SEMI-DETAILED item length bounds")
+
+    monkeypatch.setattr(client, "_try_plan_attempt", fail_plan)
+    with pytest.raises(ValueError, match="SEMI-DETAILED"):
+        await client.generate_structured_plan(
+            aqi_data=aqi, profile=profile, kb_snippets=[], tools=dispatcher
+        )
+
+    # Exhaust _run_with_tools across candidate models
+    async def fail_tools(*_a: Any, **_kw: Any) -> Any:
+        raise TimeoutError("chat backend timeout")
+
+    monkeypatch.setattr("app.llm.gemini_client.run_model_tool_loop", fail_tools)
+    with pytest.raises(TimeoutError):
+        await client._run_with_tools(
+            user_prompt="Hi", profile=profile, tools=dispatcher, max_tokens=100
+        )
+
+    # Media exhaustion & missing inline_data in TTS
+    async def fail_gen_content(**_kw: Any) -> Any:
+        raise TimeoutError("media timeout")
+
+    monkeypatch.setattr(client._client.aio.models, "generate_content", fail_gen_content)
+    with pytest.raises(TimeoutError):
+        await client.analyze_image(
+            image_bytes=b"img", mime_type="image/jpeg", note="", aqi_data=aqi, profile=profile
+        )
+    with pytest.raises(TimeoutError):
+        await client.transcribe_audio(
+            audio_bytes=b"aud", mime_type="audio/webm", language_hint="en"
+        )
+
+    async def fake_tts_no_inline(**_kw: Any) -> Any:
+        return SimpleNamespace(
+            candidates=[
+                SimpleNamespace(content=SimpleNamespace(parts=[SimpleNamespace(inline_data=None)]))
+            ]
+        )
+
+    monkeypatch.setattr(client._client.aio.models, "generate_content", fake_tts_no_inline)
+    assert await client.synthesize_speech(text="Short text", language=Language.EN) == (
+        None,
+        "audio/wav",
+        "gemini_tts_unavailable",
+    )
+
+    # API plan 503 (AQIDataUnavailableError) & weekly 422 (AQILocationUnresolvableError)
+    app = create_app(Settings(demo_mode=True))
+    advice = app.state.container.advice_service
+
+    async def fail_daily(*_a: Any, **_kw: Any) -> Any:
+        raise AQIDataUnavailableError("Providers down")
+
+    async def fail_weekly(*_a: Any, **_kw: Any) -> Any:
+        raise AQILocationUnresolvableError("Unknown town")
+
+    monkeypatch.setattr(advice, "generate_daily_plan", fail_daily)
+    monkeypatch.setattr(advice, "generate_weekly_plan", fail_weekly)
+    with TestClient(app) as test_client:
+        r503 = test_client.post(
+            "/api/v1/plan",
+            json={"location": "Delhi-NCR", "profile": {"language": "en"}},
+        )
+        r422 = test_client.post(
+            "/api/v1/plan/weekly",
+            json={"location": "Unknown", "profile": {"language": "en"}},
+        )
+    assert r503.status_code == 503
+    assert r422.status_code == 422

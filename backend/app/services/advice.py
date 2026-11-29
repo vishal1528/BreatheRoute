@@ -19,6 +19,7 @@ from app.llm.client import (
     validate_semi_detailed_draft,
 )
 from app.llm.safety import append_medical_escalation, get_medical_disclaimer
+from app.llm.schemas import LLM_PROVIDER_ERRORS
 from app.llm.tools import ToolDispatcher
 from app.models.aqi import AQIData
 from app.models.chat import ChatRequest, ChatResponse, CitationItem
@@ -108,7 +109,7 @@ class AdviceService:
             if not validate_semi_detailed_draft(draft):
                 raise ValueError("Draft violated SEMI-DETAILED item bounds")
             return draft, search_advisories, usage
-        except Exception as exc:
+        except LLM_PROVIDER_ERRORS as exc:
             log_event(logger, "plan_llm_fallback", **sanitize_error_details(exc))
             return (
                 build_rule_based_draft(aqi_data=aqi_data, profile=profile),
@@ -297,7 +298,7 @@ class AdviceService:
                 current_step=request.current_step,
                 location=request.location,
             )
-        except Exception as exc:
+        except LLM_PROVIDER_ERRORS as exc:
             log_event(logger, "chat_llm_fallback", **sanitize_error_details(exc))
             answer, search_citations = await self._build_honest_chat_fallback(
                 question=decision.sanitized_text,
@@ -366,7 +367,7 @@ class AdviceService:
                 location=request.location,
             ):
                 yield {"event": "chunk", "data": {"text": token}}
-        except Exception as exc:
+        except LLM_PROVIDER_ERRORS as exc:
             log_event(logger, "chat_stream_fallback", **sanitize_error_details(exc))
             mode_used = "rule_fallback"
             fallback_text, _ = await self._build_honest_chat_fallback(

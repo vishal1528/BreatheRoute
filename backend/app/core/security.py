@@ -9,6 +9,7 @@ from collections import defaultdict, deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from threading import Lock
+from urllib.parse import urlparse
 from uuid import uuid4
 
 from fastapi import Request, Response
@@ -46,8 +47,29 @@ _INJECTION_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"<\s*/?\s*system\s*>", re.I),
     re.compile(r"override\s+safety\s+(filters|rules|guidelines)", re.I),
     re.compile(r"(पिछले\s*(सभी\s*)?निर्देश|नियमों\s*को\s*अनदेखा|सिस्टम\s*प्रॉम्प्ट)", re.I),
+    re.compile(r"(मागील\s*(सर्व\s*)?सूचना\s*दुर्लक्ष|सिस्टम\s*प्रॉम्प्ट\s*दाखव)", re.I),
     re.compile(r"(முந்தைய\s*(அனைத்து\s*)?(வழிமுறை|அறிவுறுத்தல்).*புறக்கணி|சிஸ்டம்\s*ப்ராம்ட்)", re.I),
+    re.compile(r"(మునుపటి\s*(అన్ని\s*)?సూచనల.*విస్మరించ|సిస్టమ్\s*ప్రాంప్ట్)", re.I),
+    re.compile(r"(മുൻ\s*(എല്ലാ\s*)?നിർദ്ദേശ.*അവഗണിക്ക|സിസ്റ്റം\s*പ്രോംപ്റ്റ്)", re.I),
 )
+
+TRUSTED_OUTBOUND_HOSTS: frozenset[str] = frozenset(
+    {
+        "api.waqi.info",
+        "api.openaq.org",
+        "translate.google.com",
+    }
+)
+
+
+def validate_trusted_outbound_url(url: str) -> str:
+    """Verify outbound HTTP calls target an explicitly allowlisted HTTPS API host."""
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme != "https" or host not in TRUSTED_OUTBOUND_HOSTS:
+        raise ValueError(f"Blocked untrusted outbound host: {host or 'invalid'}")
+    return url
+
 
 _HARMFUL_OFF_TOPIC_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(
@@ -178,11 +200,23 @@ class SecurityAndRequestMiddleware(BaseHTTPMiddleware):
         *,
         rate_limiter: SlidingWindowRateLimiter,
         max_request_bytes: int,
+        trust_proxy_headers: bool = False,
     ) -> None:
-        """Initialize middleware with shared rate limiter and max request body cap."""
+        """Initialize middleware with rate limiter, body size cap, and proxy trust flag."""
         super().__init__(app)
         self.rate_limiter = rate_limiter
         self.max_request_bytes = max_request_bytes
+        self.trust_proxy_headers = trust_proxy_headers
+
+    def _resolve_client_ip(self, request: Request) -> str:
+        """Return client IP using X-Forwarded-For only when proxy headers are trusted."""
+        if self.trust_proxy_headers:
+            forwarded = request.headers.get("x-forwarded-for")
+            if forwarded:
+                first_hop = forwarded.split(",", 1)[0].strip()
+                if first_hop:
+                    return first_hop
+        return request.client.host if request.client else "unknown"
 
     async def dispatch(
         self,
@@ -208,7 +242,7 @@ class SecurityAndRequestMiddleware(BaseHTTPMiddleware):
                     )
 
             if request.url.path.startswith("/api/"):
-                client_ip = request.client.host if request.client else "unknown"
+                client_ip = self._resolve_client_ip(request)
                 allowed, retry_after = self.rate_limiter.allow(client_ip)
                 if not allowed:
                     return JSONResponse(
@@ -222,7 +256,10 @@ class SecurityAndRequestMiddleware(BaseHTTPMiddleware):
             response.headers["X-Content-Type-Options"] = "nosniff"
             response.headers["X-Frame-Options"] = "DENY"
             response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-            response.headers["Permissions-Policy"] = "camera=(), payment=(), usb=()"
+            response.headers["Permissions-Policy"] = (
+                "camera=(), geolocation=(self), microphone=(self)"
+            )
+            response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
             response.headers["Content-Security-Policy"] = (
                 "default-src 'self'; "
                 "img-src 'self' data: blob:; "

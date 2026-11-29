@@ -10,6 +10,7 @@ interface UseDialogFocusTrapParams {
   onClose: () => void;
 }
 
+/** Trap Tab navigation inside an open dialog and restore focus on Escape or close. */
 export function useDialogFocusTrap({
   isOpen,
   panelRef,

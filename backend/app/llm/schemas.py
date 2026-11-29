@@ -7,6 +7,8 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
+import httpx
+from google.genai import errors as genai_errors
 from pydantic import BaseModel, Field
 
 from app.models.aqi import AQIData
@@ -24,6 +26,16 @@ MAX_ITEM_TEXT_CHARS = 420
 MAX_ERROR_DETAIL_CHARS = 160
 MAX_ERROR_STATUS_CHARS = 40
 MAX_GROUNDING_CHUNKS = 4
+
+LLM_PROVIDER_ERRORS: tuple[type[Exception], ...] = (
+    genai_errors.APIError,
+    httpx.HTTPError,
+    OSError,
+    TimeoutError,
+    ValueError,
+    RuntimeError,
+    LookupError,
+)
 
 _KEY_SCRUB_RE = re.compile(
     r"(?:AQ\.Ab[0-9A-Za-z\-_]+|AIza[0-9A-Za-z\-_]+|(?:key|token)=[^\s&\"']+)",

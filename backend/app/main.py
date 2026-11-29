@@ -45,6 +45,7 @@ def _register_middleware_and_routes(
         SecurityAndRequestMiddleware,
         rate_limiter=container.rate_limiter,
         max_request_bytes=cfg.max_request_bytes,
+        trust_proxy_headers=cfg.trust_proxy_headers,
     )
     for router in (aqi.router, plan.router, chat.router, vision.router, voice.router):
         application.include_router(router, prefix=API_V1_PREFIX)

@@ -206,14 +206,14 @@ export function ChatAssistant({
       </button>
 
       {isOpen && (
-        <div
-          className="vayu-backdrop no-print"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) {
-              onOpenChange(false);
-            }
-          }}
-        >
+        <div className="vayu-backdrop no-print">
+          <button
+            type="button"
+            className="vayu-backdrop-scrim"
+            aria-label={t.vayu.closeBtn}
+            tabIndex={-1}
+            onClick={() => onOpenChange(false)}
+          />
           <section
             ref={panelRef}
             id="vayu-drawer-panel"
@@ -244,7 +244,7 @@ export function ChatAssistant({
                 <button
                   type="button"
                   className="btn btn-secondary"
-                  style={{ minHeight: "36px", padding: "0.25rem 0.65rem", fontSize: "0.82rem" }}
+                  style={{ minHeight: "44px", padding: "0.35rem 0.75rem", fontSize: "0.84rem" }}
                   onClick={handleClearChat}
                   disabled={messages.length === 0 && !streaming}
                 >
@@ -253,7 +253,7 @@ export function ChatAssistant({
                 <button
                   type="button"
                   className="btn btn-secondary"
-                  style={{ minHeight: "36px", padding: "0.25rem 0.65rem", fontSize: "0.82rem" }}
+                  style={{ minHeight: "44px", padding: "0.35rem 0.75rem", fontSize: "0.84rem" }}
                   aria-label={t.vayu.closeBtn}
                   onClick={() => onOpenChange(false)}
                 >
@@ -313,6 +313,8 @@ export function ChatAssistant({
                 value={question}
                 onChange={(e) => setQuestion(e.target.value)}
                 placeholder={t.chat.placeholder}
+                aria-invalid={Boolean(error)}
+                aria-describedby={error ? "chat-error-alert" : undefined}
               />
               {isVoiceInputSupported() && (
                 <button
@@ -355,7 +357,12 @@ export function ChatAssistant({
             </label>
 
             {error && (
-              <div role="alert" className="alert-box" style={{ marginTop: "0.55rem" }}>
+              <div
+                id="chat-error-alert"
+                role="alert"
+                className="alert-box"
+                style={{ marginTop: "0.55rem" }}
+              >
                 {error}
               </div>
             )}

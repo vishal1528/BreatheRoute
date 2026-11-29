@@ -1,6 +1,14 @@
 import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { ThemeBand } from "../types/api";
+
+function loadStylesCss(entryPath = "src/styles.css"): string {
+  const dir = dirname(entryPath);
+  return readFileSync(entryPath, "utf-8").replace(/@import\s+"([^"]+)";/g, (_match, rel: string) =>
+    loadStylesCss(resolve(dir, rel))
+  );
+}
 
 const BANDS: ThemeBand[] = [
   "neutral",
@@ -51,7 +59,7 @@ function parseBandVariables(cssBlock: string): Record<string, Record<string, str
 }
 
 describe("AQI-adaptive theme WCAG 2.1 AA contrast", () => {
-  const cssText = readFileSync("src/styles.css", "utf-8");
+  const cssText = loadStylesCss();
   const darkSplit = cssText.split("@media (prefers-color-scheme: dark)");
   const lightCss = darkSplit[0];
   const darkCss = darkSplit[1] || "";

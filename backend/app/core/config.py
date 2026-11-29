@@ -118,6 +118,7 @@ class Settings(BaseSettings):
     max_image_dimension: int = Field(default=1024, ge=256, le=2048)
     max_query_chars: int = Field(default=500, ge=50, le=2000)
     location_grid_decimals: int = Field(default=2, ge=1, le=3)
+    trust_proxy_headers: bool = False
 
     @property
     def has_live_gemini(self) -> bool:

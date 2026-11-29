@@ -707,28 +707,21 @@ describe("BreatheRoute PWA", () => {
     });
 
     const stopTrackSpy = vi.fn();
-    let mediaRecorderInst: {
-      state: string;
-      mimeType: string;
-      ondataavailable: ((e: { data: Blob }) => void) | null;
-      onstop: (() => void) | null;
-      start: () => void;
-      stop: () => void;
-    } | null = null;
+    const mediaRecorderState = { state: "inactive" };
 
     class MockMediaRecorder {
-      state = "inactive";
       mimeType = "audio/webm;codecs=opus";
       ondataavailable: ((e: { data: Blob }) => void) | null = null;
       onstop: (() => void) | null = null;
+      get state(): string {
+        return mediaRecorderState.state;
+      }
       static isTypeSupported = () => true;
       start() {
-        this.state = "recording";
-        // eslint-disable-next-line @typescript-eslint/no-this-alias
-        mediaRecorderInst = this;
+        mediaRecorderState.state = "recording";
       }
       stop() {
-        this.state = "inactive";
+        mediaRecorderState.state = "inactive";
         this.ondataavailable?.({ data: new Blob(["webm-ta"], { type: this.mimeType }) });
         this.onstop?.();
       }
@@ -770,7 +763,7 @@ describe("BreatheRoute PWA", () => {
     expect(tamilMic).toHaveAttribute("aria-pressed", "true");
     triggerSpeechError({ error: "language-not-supported" });
 
-    await waitFor(() => expect(mediaRecorderInst?.state).toBe("recording"));
+    await waitFor(() => expect(mediaRecorderState.state).toBe("recording"));
     fireEvent.click(screen.getByRole("button", { name: /தமிழ்/ }));
     await waitFor(() =>
       expect((screen.getByRole("textbox", { name: /Vayu/i }) as HTMLInputElement).value).toContain(

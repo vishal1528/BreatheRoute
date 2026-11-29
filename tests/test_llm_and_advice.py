@@ -123,9 +123,9 @@ async def test_daily_plan_caching_impact_and_graceful_fallback(
     # Ultra-brief or malformed draft fails semi-detailed validation and degrades cleanly
     class BriefDraftLLM(MockLLMClient):
         async def generate_structured_plan(self, **kwargs):  # type: ignore[override]
-            draft = await super().generate_structured_plan(**kwargs)
+            draft, advisories, usage = await super().generate_structured_plan(**kwargs)
             draft.routine[0].guidance = "Too brief."
-            return draft
+            return draft, advisories, usage
 
     brief_service = AdviceService(
         settings=advice_service.settings,

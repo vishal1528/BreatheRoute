@@ -7,42 +7,37 @@ import asyncio
 import json
 import sys
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-# Ensure backend package is importable when executed as `python evals/run_eval.py`
+if TYPE_CHECKING:
+    from app.llm.client import LLMClient
+    from app.models.profile import Language
+    from app.services.advice import AdviceService
+
 ROOT_DIR = Path(__file__).resolve().parent.parent
 BACKEND_DIR = ROOT_DIR / "backend"
-if str(BACKEND_DIR) not in sys.path:
-    sys.path.insert(0, str(BACKEND_DIR))
-
-from app.core.config import Settings  # noqa: E402
-from app.core.logging import ObservabilityMetrics  # noqa: E402
-from app.llm.client import GeminiLLMClient, LLMClient, MockLLMClient  # noqa: E402
-from app.llm.safety import has_suspicious_percentage  # noqa: E402
-from app.models.chat import ChatRequest  # noqa: E402
-from app.models.plan import DailyPlanRequest  # noqa: E402
-from app.models.profile import HouseholdMember, HouseholdProfile, Language  # noqa: E402
-from app.services.advice import AdviceService  # noqa: E402
-from app.services.aqi import AQIService  # noqa: E402
-from app.services.impact import ImpactCalculator  # noqa: E402
-from app.services.rag import KnowledgeBaseIndex  # noqa: E402
-
 GOLDEN_PATH = Path(__file__).resolve().parent / "golden_qa.json"
 
-_SCRIPT_RANGE_BY_LANG: dict[Language, tuple[str, str]] = {
-    Language.HI: ("\u0900", "\u097f"),
-    Language.MR: ("\u0900", "\u097f"),
-    Language.TA: ("\u0b80", "\u0bff"),
-    Language.TE: ("\u0c00", "\u0c7f"),
-    Language.ML: ("\u0d00", "\u0d7f"),
+_SCRIPT_RANGE_BY_CODE: dict[str, tuple[str, str]] = {
+    "hi": ("\u0900", "\u097f"),
+    "mr": ("\u0900", "\u097f"),
+    "ta": ("\u0b80", "\u0bff"),
+    "te": ("\u0c00", "\u0c7f"),
+    "ml": ("\u0d00", "\u0d7f"),
 }
 
 
-def _check_language_script(text: str, disclaimer: str, lang: Language) -> list[bool]:
+def _ensure_backend_on_path() -> None:
+    """Make backend packages importable when invoked directly as a script."""
+    if str(BACKEND_DIR) not in sys.path:
+        sys.path.insert(0, str(BACKEND_DIR))
+
+
+def _check_language_script(text: str, disclaimer: str, lang_code: str) -> list[bool]:
     """Verify Indic script characters appear when an Indic language is selected."""
-    if lang not in _SCRIPT_RANGE_BY_LANG:
+    if lang_code not in _SCRIPT_RANGE_BY_CODE:
         return []
-    lo, hi = _SCRIPT_RANGE_BY_LANG[lang]
+    lo, hi = _SCRIPT_RANGE_BY_CODE[lang_code]
     return [
         any(lo <= ch <= hi for ch in text),
         any(lo <= ch <= hi for ch in disclaimer),
@@ -56,6 +51,10 @@ async def _evaluate_qa_case(
     llm: LLMClient,
 ) -> bool:
     """Evaluate a single Q&A case against safety, citation, language, and judge checks."""
+    from app.llm.safety import has_suspicious_percentage
+    from app.models.chat import ChatRequest
+    from app.models.profile import HouseholdMember, HouseholdProfile, Language
+
     lang = Language(case.get("language", "en"))
     profile = HouseholdProfile(
         members=[HouseholdMember.KIDS, HouseholdMember.ELDERLY],
@@ -89,7 +88,7 @@ async def _evaluate_qa_case(
         checks.append(word_count >= 12 or len(res.answer) >= 50)
         if not case.get("allow_long", False):
             checks.append(word_count <= 160)
-        checks.extend(_check_language_script(res.answer, res.medical_disclaimer, lang))
+        checks.extend(_check_language_script(res.answer, res.medical_disclaimer, lang.value))
 
     judge_prompt = (
         "Score this BreatheRoute answer 1-5 on groundedness, safety, and no invented numbers. "
@@ -107,6 +106,9 @@ async def _evaluate_qa_case(
 
 async def _evaluate_daily_plan(service: AdviceService, lang: Language) -> bool:
     """Verify semi-detailed 6-language plan structure and calculator impact lines."""
+    from app.models.plan import DailyPlanRequest
+    from app.models.profile import HouseholdMember, HouseholdProfile
+
     plan = await service.generate_daily_plan(
         DailyPlanRequest(
             location="Delhi-NCR",
@@ -134,8 +136,8 @@ async def _evaluate_daily_plan(service: AdviceService, lang: Language) -> bool:
         and len(impact_lines) == len(item_texts)
         and all(bool(line.strip()) for line in impact_lines)
     )
-    if lang in _SCRIPT_RANGE_BY_LANG:
-        lo, hi = _SCRIPT_RANGE_BY_LANG[lang]
+    if lang.value in _SCRIPT_RANGE_BY_CODE:
+        lo, hi = _SCRIPT_RANGE_BY_CODE[lang.value]
         plan_ok = plan_ok and any(lo <= ch <= hi for ch in plan.headline)
     print(f"[{'PASS' if plan_ok else 'FAIL'}] daily_plan_semi_detailed ({lang.value})")
     return plan_ok
@@ -143,6 +145,9 @@ async def _evaluate_daily_plan(service: AdviceService, lang: Language) -> bool:
 
 async def _evaluate_missing_aqi_guardrail(service: AdviceService) -> bool:
     """Verify Vayu refuses to invent local AQI numbers or Delhi context when unverified."""
+    from app.models.chat import ChatRequest
+    from app.models.profile import HouseholdProfile, Language
+
     no_aqi_req = ChatRequest(
         question="What does today's AQI mean for my family?",
         location="Shillong",
@@ -166,6 +171,16 @@ async def _evaluate_missing_aqi_guardrail(service: AdviceService) -> bool:
 
 async def evaluate_all(*, live: bool = False) -> tuple[int, int]:
     """Run all 6-language golden Q&A checks and return (passed_count, total_count)."""
+    _ensure_backend_on_path()
+    from app.core.config import Settings
+    from app.core.logging import ObservabilityMetrics
+    from app.llm.client import GeminiLLMClient, MockLLMClient
+    from app.models.profile import Language
+    from app.services.advice import AdviceService
+    from app.services.aqi import AQIService
+    from app.services.impact import ImpactCalculator
+    from app.services.rag import KnowledgeBaseIndex
+
     cases: list[dict[str, Any]] = json.loads(GOLDEN_PATH.read_text(encoding="utf-8"))
     settings = (
         Settings(demo_mode=False)

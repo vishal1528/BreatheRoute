@@ -4,7 +4,18 @@ from __future__ import annotations
 
 import math
 
+import httpx
+
 from app.models.aqi import AQIBand
+
+AQI_PROVIDER_ERRORS: tuple[type[Exception], ...] = (
+    httpx.HTTPError,
+    OSError,
+    TimeoutError,
+    ValueError,
+    RuntimeError,
+    LookupError,
+)
 
 INDIA_LAT_MIN = 6.0
 INDIA_LAT_MAX = 37.5

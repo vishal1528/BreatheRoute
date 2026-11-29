@@ -45,7 +45,12 @@ export function OnboardingForm({
 
   return (
     <section className="card" aria-labelledby="profile-heading">
-      <h2 id="profile-heading" style={{ marginTop: 0 }}>
+      <h2
+        id="profile-heading"
+        tabIndex={-1}
+        className="step-heading-target"
+        style={{ marginTop: 0 }}
+      >
         {t.profile.heading}
       </h2>
       <p style={{ marginTop: 0, color: "var(--theme-muted)" }}>{t.profile.sub}</p>

@@ -11,9 +11,10 @@ import httpx
 
 from app.core.config import Settings
 from app.core.logging import get_logger, log_event
-from app.core.security import sanitize_user_text
+from app.core.security import sanitize_user_text, validate_trusted_outbound_url
 from app.models.aqi import AQIData, AQIProviderSource
 from app.services.aqi_constants import (
+    AQI_PROVIDER_ERRORS,
     INDIAN_CITY_COORDS,
     MAX_WAQI_QUERY_LEN,
     RETRY_BACKOFF_BASE_SECONDS,
@@ -40,6 +41,7 @@ async def request_json(
     headers: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Perform an async GET with configured timeout and exponential-backoff retries."""
+    validate_trusted_outbound_url(url)
     owns_client = external_client is None
     client = external_client or httpx.AsyncClient(timeout=settings.external_timeout_seconds)
     try:
@@ -112,7 +114,9 @@ async def fetch_waqi_feed_payload(
         raw_city_name, resolved_pin=resolved_pin, nearby_for=nearby_for
     )
     dominant = str(data.get("dominentpol") or "PM2.5").upper()
-    observed = str((data.get("time") or {}).get("iso") or datetime.now(tz=UTC).isoformat())
+    raw_time = data.get("time")
+    time_info: dict[str, Any] = raw_time if isinstance(raw_time, dict) else {}
+    observed = str(time_info.get("iso") or datetime.now(tz=UTC).isoformat())
     return build_aqi_data(
         location_name=city_name,
         aqi=parsed_aqi,
@@ -168,7 +172,7 @@ async def _resolve_waqi_search_item(
                 require_india=require_india or not allow_foreign,
                 nearby_for=nearby_for,
             )
-        except Exception as exc:
+        except AQI_PROVIDER_ERRORS as exc:
             log_event(logger, "aqi_uid_enrich_failed", error=type(exc).__name__)
 
     raw_time = item.get("time")

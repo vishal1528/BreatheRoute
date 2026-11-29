@@ -57,6 +57,8 @@ export function VisionCheck({ location, profile, t }: VisionCheckProps) {
             accept="image/jpeg,image/png,image/webp"
             onChange={(e) => setFile(e.target.files?.[0] || null)}
             className="text-input"
+            aria-invalid={Boolean(error)}
+            aria-describedby={error ? "vision-error-alert" : undefined}
           />
         </div>
         <div className="input-row">
@@ -76,7 +78,7 @@ export function VisionCheck({ location, profile, t }: VisionCheckProps) {
       </form>
 
       {error && (
-        <div role="alert" className="alert-box">
+        <div id="vision-error-alert" role="alert" className="alert-box">
           {error}
         </div>
       )}

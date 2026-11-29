@@ -12,6 +12,7 @@ from app.core.logging import ObservabilityMetrics, get_logger, log_event
 from app.core.security import moderate_user_input
 from app.llm.client import _LOCAL_PLAN_TEXT, LLMClient, sanitize_error_details
 from app.llm.safety import get_medical_disclaimer
+from app.llm.schemas import LLM_PROVIDER_ERRORS
 from app.models.aqi import AQIData
 from app.models.plan import CostTier
 from app.models.profile import HouseholdProfile
@@ -114,7 +115,7 @@ class VisionService:
                     "medical_disclaimer": get_medical_disclaimer(profile.language),
                 }
             )
-        except Exception as exc:
+        except LLM_PROVIDER_ERRORS as exc:
             log_event(logger, "vision_llm_fallback", **sanitize_error_details(exc))
             loc_text = _LOCAL_PLAN_TEXT[profile.language]
             return VisionAnalysisResponse(

@@ -125,9 +125,13 @@ export function AtAGlanceCard({ aqi, profile, purifier, t }: AtAGlanceCardProps)
           {t.glance.sub}
         </p>
       </div>
-      <div className="glance-grid" role="list" aria-label={t.glance.heading}>
+      <ul
+        className="glance-grid"
+        aria-label={t.glance.heading}
+        style={{ listStyle: "none", margin: 0, padding: 0 }}
+      >
         {tiles.map((tile) => (
-          <article key={tile.id} className={`glance-tile glance-${tile.decision}`} role="listitem">
+          <li key={tile.id} className={`glance-tile glance-${tile.decision}`}>
             <div className="glance-tile-head">
               <span className="glance-q">
                 <span aria-hidden="true">{tile.icon}</span> {tile.question}
@@ -137,9 +141,9 @@ export function AtAGlanceCard({ aqi, profile, purifier, t }: AtAGlanceCardProps)
               </span>
             </div>
             <p className="glance-reason">{tile.reason}</p>
-          </article>
+          </li>
         ))}
-      </div>
+      </ul>
     </section>
   );
 }

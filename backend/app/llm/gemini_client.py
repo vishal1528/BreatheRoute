@@ -35,6 +35,7 @@ from app.llm.gemini_media import (
 )
 from app.llm.prompts import build_static_system_context, format_delimited_user_prompt
 from app.llm.schemas import (
+    LLM_PROVIDER_ERRORS,
     LLMUsage,
     _GeminiPlanDraftSchema,
     sanitize_error_details,
@@ -115,7 +116,7 @@ class GeminiLLMClient:
                 self._cache_expires_at = now + ttl
                 log_event(logger, "context_cache_created")
                 return self._cached_content_name
-        except Exception as exc:
+        except LLM_PROVIDER_ERRORS as exc:
             self._cached_content_name = None
             cooldown = (
                 COOLDOWN_SECONDS_CLIENT_ERR if is_client_error(exc) else _COOLDOWN_SECONDS_OTHER_ERR
@@ -159,7 +160,7 @@ class GeminiLLMClient:
                         self, "_grounding_disabled_until", until
                     ),
                 )
-            except Exception as exc:
+            except LLM_PROVIDER_ERRORS as exc:
                 last_err = exc
                 log_event(
                     logger, "chat_model_retry", model=model_name, **sanitize_error_details(exc)
@@ -201,7 +202,7 @@ class GeminiLLMClient:
                     aqi_data=aqi_data,
                     profile=profile,
                 )
-            except Exception as exc:
+            except LLM_PROVIDER_ERRORS as exc:
                 last_err = exc
                 log_event(
                     logger, "structured_plan_retry", model=model_name, **sanitize_error_details(exc)

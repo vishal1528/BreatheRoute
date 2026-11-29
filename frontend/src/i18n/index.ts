@@ -6,11 +6,14 @@ import ta from "./ta.json";
 import te from "./te.json";
 import type { Language } from "../types/api";
 
+/** Canonical brand identifier preserved in Latin script across all languages. */
 export const BRAND_NAME = "BreatheRoute";
+/** Canonical assistant name preserved in Latin script across all languages. */
 export const ASSISTANT_NAME = "Vayu";
 
 export type TranslationDict = typeof en;
 
+/** Supported UI languages with native labels and Web Speech locales. */
 export const SUPPORTED_LANGUAGES: Array<{
   code: Language;
   nativeLabel: string;
@@ -33,6 +36,7 @@ const DICTIONARIES: Record<Language, TranslationDict> = {
   ml,
 };
 
+/** Resolve the localized UI translation dictionary with English fallback. */
 export function getTranslations(language: Language): TranslationDict {
   return DICTIONARIES[language] ?? en;
 }

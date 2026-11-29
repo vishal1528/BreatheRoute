@@ -15,6 +15,7 @@ from app.core.logging import get_logger, log_event
 from app.core.security import sanitize_user_text
 from app.models.aqi import AQIData, AQIProviderSource, ForecastDay, ForecastResponse
 from app.services.aqi_constants import (
+    AQI_PROVIDER_ERRORS,
     FORECAST_AQI_MAX,
     FORECAST_AQI_MIN,
     FORECAST_HIGH_AQI_THRESHOLD,
@@ -142,7 +143,7 @@ class AQIService:
                 self._stale_cache[cache_key] = waqi_data
                 log_event(logger, "aqi_fetched", provider="waqi", band=waqi_data.band.value)
                 return waqi_data
-        except Exception as exc:
+        except AQI_PROVIDER_ERRORS as exc:
             log_event(logger, "aqi_provider_failed", provider="waqi", error=type(exc).__name__)
 
         try:
@@ -160,7 +161,7 @@ class AQIService:
                 self._stale_cache[cache_key] = openaq_data
                 log_event(logger, "aqi_fetched", provider="openaq", band=openaq_data.band.value)
                 return openaq_data
-        except Exception as exc:
+        except AQI_PROVIDER_ERRORS as exc:
             log_event(logger, "aqi_provider_failed", provider="openaq", error=type(exc).__name__)
         return None
 

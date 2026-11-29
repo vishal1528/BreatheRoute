@@ -1,6 +1,6 @@
 /** Root BreatheRoute PWA shell orchestrating the 3-step clean-air planner and Vayu assistant. */
 
-import { Suspense, lazy } from "react";
+import { Suspense, lazy, useEffect, useRef } from "react";
 import { ChatAssistant } from "./components/ChatAssistant";
 import { DailyPlanView } from "./components/DailyPlanView";
 import { LocationPicker } from "./components/LocationPicker";
@@ -55,6 +55,16 @@ export function App() {
     handleGeneratePlan,
     handleGenerateWeekly,
   } = session;
+
+  const prevStepRef = useRef(step);
+  useEffect(() => {
+    if (prevStepRef.current !== step) {
+      prevStepRef.current = step;
+      window.requestAnimationFrame(() => {
+        document.querySelector<HTMLElement>("#main-content .step-heading-target")?.focus();
+      });
+    }
+  }, [step]);
 
   return (
     <div className="container">
@@ -132,7 +142,11 @@ export function App() {
         </button>
       </nav>
 
-      <main id="main-content">
+      <main id="main-content" tabIndex={-1}>
+        <div role="status" aria-live="polite" className="sr-only">
+          {loadingAqi ? t.loading.checkingAir : loadingPlan ? t.loading.buildingPlan : ""}
+        </div>
+
         {step !== 1 && error && (
           <div role="alert" className="alert-box" style={{ marginBottom: "0.75rem" }}>
             {error}
@@ -174,6 +188,9 @@ export function App() {
 
             {step === 3 && (
               <div>
+                <h2 id="plan-step-heading" tabIndex={-1} className="sr-only step-heading-target">
+                  {t.steps.plan}
+                </h2>
                 <div className="tabs no-print" role="tablist" aria-label="Clean air views">
                   <button
                     type="button"

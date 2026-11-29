@@ -9,12 +9,14 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 
 import httpx
+from gtts.tts import gTTSError
 
 from app.core.cache import TTLCache
 from app.core.config import Settings
 from app.core.logging import get_logger, log_event
-from app.core.security import sanitize_user_text
+from app.core.security import sanitize_user_text, validate_trusted_outbound_url
 from app.llm.client import LLMClient
+from app.llm.schemas import LLM_PROVIDER_ERRORS
 from app.models.profile import Language
 from app.models.voice import MAX_SPEAK_TEXT_CHARS, SpeakResponse, TranscribeResponse
 
@@ -106,7 +108,7 @@ class VoiceService:
                 detected_language=normalized_lang,
                 generation_mode=mode,
             )
-        except Exception as exc:
+        except LLM_PROVIDER_ERRORS as exc:
             log_event(logger, "voice_transcribe_fallback", reason=type(exc).__name__)
             return TranscribeResponse(
                 transcript="",
@@ -151,8 +153,9 @@ class VoiceService:
         """Fetch one MP3 chunk using pooled HTTP keep-alive, falling back to gTTS."""
         if len(chunk) <= 180:
             try:
+                url = validate_trusted_outbound_url("https://translate.google.com/translate_tts")
                 resp = _TTS_HTTP_CLIENT.get(
-                    "https://translate.google.com/translate_tts",
+                    url,
                     params={
                         "ie": "UTF-8",
                         "tl": lang_code,
@@ -162,10 +165,10 @@ class VoiceService:
                 )
                 if resp.status_code == 200 and resp.content:
                     return resp.content
-            except Exception as exc:
+            except (*LLM_PROVIDER_ERRORS, gTTSError) as exc:
                 log_event(logger, "voice_fast_tts_fallback", reason=type(exc).__name__)
 
-        from gtts import gTTS  # type: ignore[import-untyped]
+        from gtts import gTTS
 
         buf = io.BytesIO()
         gTTS(text=chunk, lang=lang_code, timeout=6.0).write_to_fp(buf)
@@ -210,7 +213,7 @@ class VoiceService:
             )
             if gtts_bytes:
                 return gtts_bytes, "audio/mpeg", "gtts"
-        except Exception as exc:
+        except (*LLM_PROVIDER_ERRORS, gTTSError) as exc:
             log_event(
                 logger,
                 "voice_gtts_fallback_failed",

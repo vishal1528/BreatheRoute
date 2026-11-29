@@ -1,5 +1,6 @@
 import type { ThemeBand } from "../types/api";
 
+/** Band-to-browser-theme-color mapping preserving WCAG AA contrast in light and dark modes. */
 export const AQI_BAND_META_COLOR: Record<ThemeBand, { light: string; dark: string }> = {
   neutral: { light: "#334e68", dark: "#0f172a" },
   good: { light: "#0f5132", dark: "#0a1410" },
@@ -10,6 +11,7 @@ export const AQI_BAND_META_COLOR: Record<ThemeBand, { light: string; dark: strin
   severe: { light: "#6b1d4f", dark: "#160b16" },
 };
 
+/** Apply the active AQI band theme attribute and update PWA meta theme-color. */
 export function applyAqiTheme(band: ThemeBand): void {
   document.documentElement.setAttribute("data-aqi-band", band);
 

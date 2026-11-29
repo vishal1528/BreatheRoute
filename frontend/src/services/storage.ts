@@ -79,6 +79,7 @@ function stripPinLabel(raw: string): string {
     .trim();
 }
 
+/** Validate that numeric-looking location queries contain an exact 6-digit Indian PIN code. */
 export function validatePinInput(rawQuery: string): boolean {
   const cleaned = stripPinLabel(rawQuery);
   if (!cleaned) return false;
@@ -141,6 +142,7 @@ function expandLocationTokens(rawQuery: string): string[] {
   return [...tokens];
 }
 
+/** Verify whether a cached or fetched AQI record genuinely matches the requested location. */
 export function doesAqiMatchQuery(
   aqi: AQIData | null | undefined,
   requestedQuery: string,
@@ -165,6 +167,7 @@ export function doesAqiMatchQuery(
   return candidates.some((tok) => new RegExp(`\\b${escapeRegex(tok)}\\b`, "i").test(locLower));
 }
 
+/** Default anonymous household profile stored locally on first visit. */
 export const DEFAULT_PROFILE: HouseholdProfile = {
   members: ["kids"],
   commute_mode: "metro_bus",
@@ -175,6 +178,7 @@ export const DEFAULT_PROFILE: HouseholdProfile = {
   language: "en",
 };
 
+/** Normalize legacy stored language codes to one of the 6 supported ISO codes. */
 export function normalizeStoredLanguage(raw: unknown): Language {
   if (typeof raw === "string") {
     const lower = raw.toLowerCase();
@@ -188,6 +192,7 @@ export function normalizeStoredLanguage(raw: unknown): Language {
   return "en";
 }
 
+/** Load persisted household profile from browser localStorage with safe defaults. */
 export function loadProfile(): HouseholdProfile {
   try {
     const raw = localStorage.getItem(PROFILE_KEY);
@@ -212,6 +217,7 @@ export function loadProfile(): HouseholdProfile {
   }
 }
 
+/** Persist household profile strictly in browser localStorage. */
 export function saveProfile(profile: HouseholdProfile): void {
   try {
     localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
@@ -220,6 +226,7 @@ export function saveProfile(profile: HouseholdProfile): void {
   }
 }
 
+/** Load the last entered city or PIN query from localStorage. */
 export function loadLocation(): string {
   try {
     return localStorage.getItem(LOCATION_KEY) || "Delhi-NCR";
@@ -228,6 +235,7 @@ export function loadLocation(): string {
   }
 }
 
+/** Save the active city or PIN query in localStorage. */
 export function saveLocation(location: string): void {
   try {
     localStorage.setItem(LOCATION_KEY, location);
@@ -236,6 +244,7 @@ export function saveLocation(location: string): void {
   }
 }
 
+/** Load the most recently cached AQI response from localStorage. */
 export function loadLastAQI(): AQIData | null {
   try {
     const raw = localStorage.getItem(LAST_AQI_KEY);
@@ -245,6 +254,7 @@ export function loadLastAQI(): AQIData | null {
   }
 }
 
+/** Load the query string associated with the cached AQI entry. */
 export function loadLastAQIQuery(): string | null {
   try {
     return localStorage.getItem(LAST_AQI_QUERY_KEY);
@@ -253,6 +263,7 @@ export function loadLastAQIQuery(): string | null {
   }
 }
 
+/** Save the active AQI record and optional source query in localStorage. */
 export function saveLastAQI(aqi: AQIData, query?: string): void {
   try {
     localStorage.setItem(LAST_AQI_KEY, JSON.stringify(aqi));
@@ -264,6 +275,7 @@ export function saveLastAQI(aqi: AQIData, query?: string): void {
   }
 }
 
+/** Load the last verified live (WAQI or OpenAQ) AQI reading from localStorage. */
 export function loadLastSuccessfulAQI(): AQIData | null {
   try {
     const raw = localStorage.getItem(LAST_LIVE_AQI_KEY);
@@ -273,6 +285,7 @@ export function loadLastSuccessfulAQI(): AQIData | null {
   }
 }
 
+/** Load the query associated with the last verified live AQI reading. */
 export function loadLastSuccessfulAQIQuery(): string | null {
   try {
     return localStorage.getItem(LAST_LIVE_AQI_QUERY_KEY);
@@ -281,6 +294,7 @@ export function loadLastSuccessfulAQIQuery(): string | null {
   }
 }
 
+/** Store a verified live AQI reading (WAQI or OpenAQ) for offline/fallback reuse. */
 export function saveLastSuccessfulAQI(aqi: AQIData, query?: string): void {
   if (aqi.source !== "waqi" && aqi.source !== "openaq") {
     return;
@@ -293,6 +307,7 @@ export function saveLastSuccessfulAQI(aqi: AQIData, query?: string): void {
   }
 }
 
+/** Return a previously saved live AQI reading only when it matches the requested query. */
 export function loadMatchingSavedLiveAQI(query: string): AQIData | null {
   const live = loadLastSuccessfulAQI();
   if (!live || (live.source !== "waqi" && live.source !== "openaq")) {
@@ -305,6 +320,7 @@ export function loadMatchingSavedLiveAQI(query: string): AQIData | null {
   return { ...live, source: "local_cache", is_fallback: true };
 }
 
+/** Load the best location-matched local fallback AQI reading when live calls fail. */
 export function loadMatchingFallbackAQI(query: string): AQIData | null {
   const matchedLive = loadMatchingSavedLiveAQI(query);
   if (matchedLive) return matchedLive;
@@ -316,6 +332,7 @@ export function loadMatchingFallbackAQI(query: string): AQIData | null {
   return null;
 }
 
+/** Load the last generated DailyPlanResponse for offline reuse. */
 export function loadLastPlan(): DailyPlanResponse | null {
   try {
     const raw = localStorage.getItem(LAST_PLAN_KEY);
@@ -325,6 +342,7 @@ export function loadLastPlan(): DailyPlanResponse | null {
   }
 }
 
+/** Persist the active DailyPlanResponse in localStorage. */
 export function saveLastPlan(plan: DailyPlanResponse): void {
   try {
     localStorage.setItem(LAST_PLAN_KEY, JSON.stringify(plan));
@@ -333,6 +351,7 @@ export function saveLastPlan(plan: DailyPlanResponse): void {
   }
 }
 
+/** Clear any stored DailyPlanResponse when switching to an incompatible location. */
 export function clearLastPlan(): void {
   try {
     localStorage.removeItem(LAST_PLAN_KEY);

@@ -59,7 +59,7 @@ export function LocationPicker({
   return (
     <div>
       <section className="card" aria-labelledby="loc-heading">
-        <h2 id="loc-heading" style={{ marginTop: 0 }}>
+        <h2 id="loc-heading" tabIndex={-1} className="step-heading-target" style={{ marginTop: 0 }}>
           {t.location.heading}
         </h2>
         <p style={{ marginTop: 0, color: "var(--theme-muted)" }}>{t.location.sub}</p>
@@ -78,6 +78,8 @@ export function LocationPicker({
             onChange={(e) => setDraftLoc(e.target.value)}
             placeholder={t.location.placeholder}
             aria-label={t.location.placeholder}
+            aria-invalid={Boolean(error)}
+            aria-describedby={error ? "location-error-alert" : undefined}
           />
           <button type="submit" className="btn btn-secondary" disabled={loading}>
             {loading ? "..." : t.location.checkBtn}
@@ -105,7 +107,12 @@ export function LocationPicker({
         </div>
 
         {error && !aqi && (
-          <div role="alert" className="alert-box" style={{ marginTop: "0.75rem" }}>
+          <div
+            id="location-error-alert"
+            role="alert"
+            className="alert-box"
+            style={{ marginTop: "0.75rem" }}
+          >
             <div style={{ fontWeight: 800 }}>{t.location.unavailableTitle}</div>
             <p style={{ margin: "0.25rem 0 0.6rem" }}>{error || t.location.unavailableHint}</p>
             <div className="chip-row" style={{ margin: 0 }}>
@@ -161,7 +168,12 @@ export function LocationPicker({
         )}
 
         {error && aqi && (
-          <div role="alert" className="alert-box" style={{ marginTop: "0.75rem" }}>
+          <div
+            id="location-error-alert"
+            role="alert"
+            className="alert-box"
+            style={{ marginTop: "0.75rem" }}
+          >
             {error}
           </div>
         )}

@@ -2,7 +2,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   findVoiceForLocale,
   getSpeechLocale,
+  isVoiceInputSupported,
+  loadSpeechVoices,
+  onSpeechStopped,
   speakTextSmart,
+  splitSpeechSegments,
   startVoiceRecognition,
   stopAllSpeech,
   transcribeUploadedOrRecordedBlob,
@@ -443,5 +447,157 @@ describe("6-Language Speech Locale & Fallback Behavior", () => {
     await vi.waitFor(() => expect(audioInstances).toHaveLength(2));
     audioInstances[1].onended?.();
     expect(onEnd).toHaveBeenCalledTimes(1);
+  });
+
+  it("handles missing speechSynthesis, async voiceschanged, and long word-wrapped segments", async () => {
+    const winRecord = window as unknown as Record<string, unknown>;
+    const hadSynth = "speechSynthesis" in winRecord;
+    const originalSynth = winRecord.speechSynthesis;
+    delete winRecord.speechSynthesis;
+    try {
+      expect(await loadSpeechVoices(10)).toEqual([]);
+    } finally {
+      if (hadSynth) {
+        winRecord.speechSynthesis = originalSynth;
+      } else {
+        delete winRecord.speechSynthesis;
+      }
+    }
+
+    const voicesHolder: { listener: (() => void) | null } = { listener: null };
+    const asyncVoice = { lang: "te-IN", name: "Telugu" } as SpeechSynthesisVoice;
+    let voicesNow: SpeechSynthesisVoice[] = [];
+    vi.stubGlobal("speechSynthesis", {
+      getVoices: () => voicesNow,
+      addEventListener: (_ev: string, fn: () => void) => {
+        voicesHolder.listener = fn;
+      },
+      removeEventListener: vi.fn(),
+    });
+    const pending = loadSpeechVoices(500);
+    voicesNow = [asyncVoice];
+    voicesHolder.listener?.();
+    expect(await pending).toEqual([asyncVoice]);
+
+    const longUnpunctuated = Array.from({ length: 40 }, () => "airfilterword").join(" ");
+    const segs = splitSpeechSegments(longUnpunctuated, 40, 60);
+    expect(segs.length).toBeGreaterThan(3);
+    expect(splitSpeechSegments("   ")).toEqual([]);
+  });
+
+  it("handles unsupported, start-failed, error, stop-throw, and voice support detection", () => {
+    const onStopSub = vi.fn();
+    const unsub = onSpeechStopped(onStopSub);
+    stopAllSpeech();
+    expect(onStopSub).toHaveBeenCalled();
+    unsub();
+
+    expect(typeof isVoiceInputSupported()).toBe("boolean");
+
+    const onErrorMissing = vi.fn();
+    const onEndMissing = vi.fn();
+    const stopMissing = startVoiceRecognition("en", vi.fn(), onEndMissing, onErrorMissing);
+    stopMissing();
+    expect(onErrorMissing).toHaveBeenCalledWith("unsupported");
+    expect(onEndMissing).toHaveBeenCalled();
+
+    function ThrowingStartRecognition(this: Record<string, unknown>) {
+      this.start = () => {
+        throw new Error("Mic busy");
+      };
+      this.stop = vi.fn();
+    }
+    vi.stubGlobal("SpeechRecognition", ThrowingStartRecognition);
+    const onErrorStart = vi.fn();
+    startVoiceRecognition("hi", vi.fn(), vi.fn(), onErrorStart)();
+    expect(onErrorStart).toHaveBeenCalledWith("start-failed");
+
+    function ErroringRecognition(this: Record<string, unknown>) {
+      this.onerror = null as ((ev?: { error?: string }) => void) | null;
+      this.start = () => {
+        (this.onerror as ((ev?: { error?: string }) => void) | null)?.({ error: "network" });
+      };
+      this.stop = () => {
+        throw new Error("Already stopped");
+      };
+    }
+    vi.stubGlobal("SpeechRecognition", ErroringRecognition);
+    const onErrorNet = vi.fn();
+    const stopNet = startVoiceRecognition("ta", vi.fn(), vi.fn(), onErrorNet);
+    stopNet();
+    expect(onErrorNet).toHaveBeenCalledWith("network");
+  });
+
+  it("handles backend TTS segment 2 empty payload and segment 1 playback exception gracefully", async () => {
+    vi.stubGlobal("speechSynthesis", {
+      getVoices: () => [],
+      speak: vi.fn(),
+      cancel: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+
+    const audioInstances: Array<{ onended: (() => void) | null }> = [];
+    vi.stubGlobal("Audio", function (this: Record<string, unknown>) {
+      Object.assign(this, {
+        onended: null as (() => void) | null,
+        onerror: null as (() => void) | null,
+        play: vi.fn().mockResolvedValue(undefined),
+        pause: vi.fn(),
+      });
+      audioInstances.push(this as unknown as { onended: (() => void) | null });
+    });
+
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            audio_base64: "c2VnMQ==",
+            mime_type: "audio/mpeg",
+            use_browser_tts: false,
+            language: "ta",
+            text: "seg1",
+            unavailable_reason: null,
+          }),
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            audio_base64: null,
+            mime_type: "audio/mpeg",
+            use_browser_tts: false,
+            language: "ta",
+            text: "seg2",
+            unavailable_reason: "Done",
+          }),
+        })
+    );
+
+    const onEnd = vi.fn();
+    const longTamil = "காலை நேரத்தில் வெளியில் செல்வதை தவிர்க்கவும். ".repeat(8);
+    await speakTextSmart({
+      text: longTamil,
+      language: "ta",
+      unavailableMessage: "Unavailable",
+      onEnd,
+      onUnavailable: vi.fn(),
+    });
+    audioInstances[0].onended?.();
+    await vi.waitFor(() => expect(onEnd).toHaveBeenCalledTimes(1));
+
+    // Fetch failure triggers onUnavailable
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValueOnce(new Error("Network down")));
+    const onUnavailable = vi.fn();
+    await speakTextSmart({
+      text: "வணக்கம்.",
+      language: "ta",
+      unavailableMessage: "Voice unavailable right now",
+      onEnd: vi.fn(),
+      onUnavailable,
+    });
+    expect(onUnavailable).toHaveBeenCalledWith("Voice unavailable right now");
   });
 });

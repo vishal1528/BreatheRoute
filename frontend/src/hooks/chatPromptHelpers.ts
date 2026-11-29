@@ -9,11 +9,13 @@ const ROOM_KEYWORDS_RE = /room|purifier|hepa|cadr|sqft|कमरे|அறை|�
 
 let _msgSeq = 0;
 
+/** Generate deterministic unique IDs for paired Vayu user and assistant messages. */
 export function createChatMessageIds(): [string, string] {
   _msgSeq += 1;
   return [`u-${_msgSeq}`, `a-${_msgSeq}`];
 }
 
+/** Return contextual suggested questions matching the current planner step. */
 export function getStepSuggestedQuestions(step: VayuStep, t: TranslationDict): string[] {
   if (step === "location") {
     return [t.vayu.suggestions.step1a, t.vayu.suggestions.step1b];
@@ -24,6 +26,7 @@ export function getStepSuggestedQuestions(step: VayuStep, t: TranslationDict): s
   return [t.vayu.suggestions.step3a, t.vayu.suggestions.step3b];
 }
 
+/** Build a minimal household profile payload scoped to the user's current question and step. */
 export function buildMinimalChatProfile(
   profile: HouseholdProfile,
   step: VayuStep,

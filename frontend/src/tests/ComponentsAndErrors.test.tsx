@@ -1,8 +1,14 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { AQIBanner, formatRelativeUpdated } from "../components/AQIBanner";
 import { AtAGlanceCard } from "../components/AtAGlanceCard";
+import {
+  ChatAssistant,
+  buildMinimalChatProfile,
+  getStepSuggestedQuestions,
+} from "../components/ChatAssistant";
 import { ChatMessageList } from "../components/ChatMessageList";
 import { DailyPlanView } from "../components/DailyPlanView";
 import { LocationPicker } from "../components/LocationPicker";
@@ -11,6 +17,14 @@ import { SharePlanModal } from "../components/SharePlanModal";
 import { VisionCheck } from "../components/VisionCheck";
 import { WeeklyPlanView } from "../components/WeeklyPlanView";
 import { getTranslations } from "../i18n";
+import {
+  ApiRequestError,
+  fetchAQI,
+  localizeApiError,
+  streamChatQuestion,
+  transcribeAudioFile,
+} from "../services/api";
+import { clearLastPlan, loadLastPlan, saveLastPlan } from "../services/storage";
 import type {
   AQIData,
   ChatMessage,
@@ -481,5 +495,227 @@ describe("BreatheRoute Component Coverage & Error States", () => {
     await screen.findByText("Bengaluru (Indiranagar)");
     fireEvent.click(screen.getByRole("button", { name: t.location.gpsBtn }));
     expect(await screen.findByText(t.location.gpsDenied)).toBeInTheDocument();
+  });
+
+  it("covers AtAGlanceCard bands, API MIME/error paths, storage guards, and chat prompt helpers", async () => {
+    const t = getTranslations("en");
+    const adultProfile: HouseholdProfile = {
+      ...BASE_PROFILE,
+      members: [],
+      commute_mode: "work_from_home",
+    };
+
+    render(
+      <AtAGlanceCard
+        aqi={{ ...SAMPLE_AQI, band: "satisfactory", aqi: 75 }}
+        profile={adultProfile}
+        purifier={FULL_PLAN.purifier_sizing}
+        t={t}
+      />
+    );
+    render(
+      <AtAGlanceCard
+        aqi={{ ...SAMPLE_AQI, band: "moderate", aqi: 155 }}
+        profile={adultProfile}
+        purifier={FULL_PLAN.purifier_sizing}
+        t={t}
+      />
+    );
+    render(
+      <AtAGlanceCard
+        aqi={{ ...SAMPLE_AQI, band: "poor", aqi: 245 }}
+        profile={BASE_PROFILE}
+        purifier={FULL_PLAN.purifier_sizing}
+        t={t}
+      />
+    );
+    expect(screen.getAllByText(t.glance.status.careful).length).toBeGreaterThan(0);
+
+    expect(getStepSuggestedQuestions("location", t)).toHaveLength(2);
+    expect(getStepSuggestedQuestions("profile", t)).toHaveLength(2);
+    expect(getStepSuggestedQuestions("plan", t)).toHaveLength(2);
+    const locMin = buildMinimalChatProfile(BASE_PROFILE, "location", "Can kids stay in room?");
+    expect(locMin.members).toEqual(BASE_PROFILE.members);
+    expect(locMin.room_area_sqft).toBe(BASE_PROFILE.room_area_sqft);
+    const profMin = buildMinimalChatProfile(BASE_PROFILE, "profile", "Commute tips?");
+    expect(profMin.commute_mode).toBe(BASE_PROFILE.commute_mode);
+
+    saveLastPlan(FULL_PLAN);
+    expect(loadLastPlan()?.aqi_data.aqi).toBe(FULL_PLAN.aqi_data.aqi);
+    clearLastPlan();
+    expect(loadLastPlan()).toBeNull();
+    localStorage.setItem("breatheroute_last_plan_v1", "{bad-json");
+    expect(loadLastPlan()).toBeNull();
+
+    const setSpy = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("QuotaExceededError");
+    });
+    const rmSpy = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
+      throw new Error("SecurityError");
+    });
+    saveLastPlan(FULL_PLAN);
+    clearLastPlan();
+    setSpy.mockRestore();
+    rmSpy.mockRestore();
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    for (const mime of ["audio/mp4", "audio/ogg", "audio/wav", ""]) {
+      fetchSpy.mockResolvedValueOnce(
+        new Response(JSON.stringify({ transcript: "ok", detected_language: "en" }), { status: 200 })
+      );
+      const tr = await transcribeAudioFile(new Blob(["abc"], { type: mime }), "en");
+      expect(tr.transcript).toBe("ok");
+    }
+
+    fetchSpy.mockResolvedValueOnce(
+      new Response(JSON.stringify({ detail: "Bad coordinates" }), { status: 422 })
+    );
+    await expect(fetchAQI({ lat: 28.61, lon: 77.21 })).rejects.toThrow("Bad coordinates");
+
+    fetchSpy.mockResolvedValueOnce(new Response("Gateway down", { status: 502 }));
+    await expect(fetchAQI({ query: "Delhi", refresh: true })).rejects.toThrow("HTTP 502");
+
+    fetchSpy.mockResolvedValueOnce(new Response("Unavailable", { status: 503 }));
+    await expect(
+      streamChatQuestion(
+        {
+          question: "Hi",
+          location: "Delhi",
+          current_aqi: 300,
+          current_step: "plan",
+          has_valid_aqi: true,
+          profile: { language: "en" },
+          include_web_grounding: false,
+        },
+        { onMetadata: vi.fn(), onChunk: vi.fn(), onDone: vi.fn() },
+        new AbortController().signal
+      )
+    ).rejects.toThrow("Chat stream error (503)");
+
+    const abortErr = new ApiRequestError("Timed out", "timeout");
+    expect(localizeApiError(abortErr, t)).toBe(t.location.timeoutError);
+    expect(localizeApiError(new TypeError("Failed to fetch"), t)).toBe(t.location.networkError);
+  });
+
+  it("covers ChatAssistant stop streaming, error alert, clear chat, backdrop close, and Read Reply", async () => {
+    const t = getTranslations("en");
+    const onOpenChange = vi.fn();
+
+    let chatCall = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+      if (String(url).includes("/api/v1/voice/speak")) {
+        return new Response(
+          JSON.stringify({
+            audio_base64: null,
+            mime_type: "audio/wav",
+            use_browser_tts: false,
+            language: "en",
+            text: "",
+            unavailable_reason: "No audio",
+          }),
+          { status: 200 }
+        );
+      }
+      chatCall += 1;
+      if (chatCall === 1) {
+        return await new Promise<Response>(() => {
+          // Leave first stream pending until Stop is clicked.
+        });
+      }
+      return new Response("Internal error", { status: 500 });
+    });
+
+    function StatefulChat() {
+      const [messages, setMessages] = useState<ChatMessage[]>([
+        { id: "a-init", role: "assistant", text: "Keep windows closed." },
+      ]);
+      return (
+        <ChatAssistant
+          isOpen
+          onOpenChange={onOpenChange}
+          currentStep="plan"
+          location="Bengaluru"
+          validAqi={SAMPLE_AQI}
+          profile={BASE_PROFILE}
+          messages={messages}
+          onMessagesChange={setMessages}
+          t={t}
+        />
+      );
+    }
+
+    render(<StatefulChat />);
+
+    fireEvent.click(screen.getByRole("button", { name: t.chat.readReplyBtn }));
+    fireEvent.click(screen.getByRole("checkbox", { name: t.chat.webToggle }));
+
+    const input = screen.getByPlaceholderText(t.chat.placeholder);
+    fireEvent.change(input, { target: { value: "Stay indoors?" } });
+    fireEvent.click(screen.getByRole("button", { name: t.chat.sendBtn }));
+    fireEvent.click(await screen.findByRole("button", { name: t.chat.stopBtn }));
+
+    fireEvent.change(input, { target: { value: "Second question?" } });
+    fireEvent.click(screen.getByRole("button", { name: t.chat.sendBtn }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: t.vayu.clearBtn }));
+    expect(screen.getByText(t.vayu.emptyHistory)).toBeInTheDocument();
+
+    const scrim = document.querySelector(".vayu-backdrop-scrim");
+    expect(scrim).not.toBeNull();
+    fireEvent.click(scrim as HTMLElement);
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("covers App Step 3 language refresh, retry AQI, Weekly error, and GPS success", async () => {
+    const t = getTranslations("en");
+    Object.defineProperty(navigator, "geolocation", {
+      value: {
+        getCurrentPosition: (ok: PositionCallback) =>
+          ok({
+            coords: { latitude: 12.9716, longitude: 77.5946 },
+          } as GeolocationPosition),
+      },
+      configurable: true,
+    });
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+      const u = String(url);
+      if (u.includes("/api/v1/aqi")) {
+        return new Response(JSON.stringify({ ...SAMPLE_AQI, is_fallback: true }), { status: 200 });
+      }
+      if (u.includes("/api/v1/plan/weekly")) {
+        return new Response(JSON.stringify({ detail: "Weekly failed" }), { status: 500 });
+      }
+      if (u.includes("/api/v1/plan")) {
+        return new Response(
+          JSON.stringify({ ...FULL_PLAN, aqi_data: { ...SAMPLE_AQI, is_fallback: true } }),
+          { status: 200 }
+        );
+      }
+      return new Response("{}", { status: 200 });
+    });
+
+    render(<App />);
+    await screen.findByText("Bengaluru (Indiranagar)");
+    fireEvent.click(screen.getByRole("button", { name: t.location.gpsBtn }));
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining("lat=12.97"),
+        expect.anything()
+      )
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: t.location.nextBtn }));
+    fireEvent.click(screen.getByRole("button", { name: t.profile.generateBtn }));
+    await screen.findByText(FULL_PLAN.headline);
+
+    fireEvent.click(screen.getByRole("button", { name: t.aqi.retryBtn }));
+    fireEvent.change(screen.getByLabelText(t.controls.language), { target: { value: "hi" } });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+
+    const hiT = getTranslations("hi");
+    fireEvent.click(screen.getByRole("tab", { name: hiT.tabs.weekly }));
+    fireEvent.click(await screen.findByRole("button", { name: hiT.weekly.loadBtn }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
   });
 });

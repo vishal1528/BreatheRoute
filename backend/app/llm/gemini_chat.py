@@ -21,7 +21,12 @@ from app.llm.gemini_helpers import (
     is_client_error,
     thinking_config,
 )
-from app.llm.schemas import LLMUsage, extract_grounding_citations, sanitize_error_details
+from app.llm.schemas import (
+    LLM_PROVIDER_ERRORS,
+    LLMUsage,
+    extract_grounding_citations,
+    sanitize_error_details,
+)
 from app.models.chat import CitationItem
 from app.models.profile import HouseholdProfile
 
@@ -61,7 +66,7 @@ async def _call_chat_model(
             client.aio.models.generate_content(model=model_name, contents=contents, config=config),
             timeout=attempt_timeout(settings, attempt_idx),
         )
-    except Exception as exc:
+    except LLM_PROVIDER_ERRORS as exc:
         if not (is_client_error(exc) and (cache_name is not None or use_search)):
             raise
         if use_search:
@@ -101,7 +106,7 @@ async def _execute_function_calls(
         args = dict(getattr(call, "args", {}) or {})
         try:
             result = await tools.execute(name, args, profile=profile)
-        except Exception as exc:
+        except LLM_PROVIDER_ERRORS as exc:
             log_event(logger, "chat_tool_execution_error", tool=name, error=type(exc).__name__)
             result = {"error": str(exc)}
         fn_parts.append(types.Part.from_function_response(name=name, response=result))
@@ -226,7 +231,7 @@ async def stream_chat_with_gemini(
                 yield chunk_text
             if emitted:
                 return
-        except Exception as exc:
+        except LLM_PROVIDER_ERRORS as exc:
             last_err = exc
             if cur_grounding and is_client_error(exc):
                 on_disable_grounding(time.monotonic() + COOLDOWN_SECONDS_CLIENT_ERR)

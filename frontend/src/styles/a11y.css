@@ -1,0 +1,125 @@
+:focus-visible {
+  outline: 3px solid var(--theme-focus);
+  outline-offset: 2px;
+}
+
+.step-heading-target:focus {
+  outline: 3px solid var(--theme-focus);
+  outline-offset: 4px;
+  border-radius: 6px;
+}
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  background-color: var(--theme-accent);
+  color: var(--theme-accent-contrast);
+  padding: 0.65rem 1rem;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  font-weight: 700;
+  z-index: 1000;
+  border-radius: 0 0 8px 0;
+}
+
+.skip-link:focus,
+.skip-link:focus-visible {
+  left: 0;
+  top: 0;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after,
+  .vayu-drawer,
+  .vayu-fab,
+  .aqi-gauge-needle,
+  .impact-bar-fill,
+  .skeleton-gauge,
+  .skeleton-line,
+  .skeleton-pill,
+  .skeleton-box,
+  .vayu-typing-dot {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+@media (forced-colors: active) {
+  .card,
+  .aqi-banner,
+  .step-btn,
+  .tab-btn,
+  .btn,
+  .chip,
+  .badge,
+  .glance-tile,
+  .family-tip-chip,
+  .alert-box,
+  .modal-card,
+  .vayu-drawer,
+  .vayu-fab {
+    border: 2px solid ButtonText;
+    forced-color-adjust: auto;
+  }
+
+  .step-btn.active,
+  .tab-btn.active,
+  .chip.selected,
+  .btn-primary {
+    border: 2px solid Highlight;
+  }
+}
+
+@media print {
+  .no-print,
+  .stepper,
+  .tabs,
+  .controls-bar,
+  .vayu-fab,
+  .vayu-backdrop,
+  .mobile-sticky-bar {
+    display: none !important;
+  }
+
+  body {
+    background: #ffffff;
+  }
+
+  .topbar,
+  .aqi-banner,
+  .impact-chip,
+  .printable-plan-card {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  .card,
+  .aqi-banner {
+    box-shadow: none;
+    break-inside: avoid;
+  }
+
+  .print-footer {
+    display: block !important;
+    margin-top: 1rem;
+    font-weight: 700;
+    border-top: 2px solid var(--theme-accent);
+    padding-top: 0.5rem;
+  }
+}

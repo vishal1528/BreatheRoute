@@ -14,6 +14,7 @@ interface UseVayuVoiceParams {
   onTranscript: (text: string) => void;
 }
 
+/** Manage Vayu microphone recording across Web Speech API and MediaRecorder fallback. */
 export function useVayuVoice({ language, unavailableMessage, onTranscript }: UseVayuVoiceParams) {
   const [listening, setListening] = useState(false);
   const [voiceMessage, setVoiceMessage] = useState<string | null>(null);

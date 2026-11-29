@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
@@ -323,7 +324,13 @@ describe("BreatheRoute UI Polish Components", () => {
     );
     expect(mainEl.querySelectorAll(".btn-primary")).toHaveLength(1);
 
-    const css = readFileSync("src/styles.css", "utf-8");
+    const loadCss = (entryPath: string): string => {
+      const dir = dirname(entryPath);
+      return readFileSync(entryPath, "utf-8").replace(/@import\s+"([^"]+)";/g, (_m, rel: string) =>
+        loadCss(resolve(dir, rel))
+      );
+    };
+    const css = loadCss("src/styles.css");
     expect(css).toContain("--radius: 16px;");
     expect(css).toMatch(/\.mobile-sticky-bar\s*\{[\s\S]*bottom:\s*0/);
     expect(css).toMatch(

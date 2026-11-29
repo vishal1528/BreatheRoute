@@ -2,6 +2,7 @@
 
 import type { SpeechLocale } from "./speechRecognition";
 
+/** Load browser speech synthesis voices, waiting briefly for async voice discovery. */
 export function loadSpeechVoices(timeoutMs = 750): Promise<SpeechSynthesisVoice[]> {
   if (typeof window === "undefined" || !("speechSynthesis" in window)) {
     return Promise.resolve([]);
@@ -27,6 +28,7 @@ export function loadSpeechVoices(timeoutMs = 750): Promise<SpeechSynthesisVoice[
   });
 }
 
+/** Select exact or language-matched SpeechSynthesisVoice for a target Indian locale. */
 export function findVoiceForLocale(
   voices: SpeechSynthesisVoice[],
   locale: SpeechLocale
@@ -40,6 +42,7 @@ export function findVoiceForLocale(
   );
 }
 
+/** Split long text along sentence boundaries for fast pipelined audio segment streaming. */
 export function splitSpeechSegments(
   text: string,
   firstMaxChars = 160,

@@ -12,6 +12,7 @@ import type {
   WeeklyPlanResponse,
 } from "../types/api";
 
+/** Typed error wrapper distinguishing timeouts, network failures, and HTTP error payloads. */
 export class ApiRequestError extends Error {
   readonly kind: "network" | "timeout" | "http";
   readonly status?: number;
@@ -24,6 +25,7 @@ export class ApiRequestError extends Error {
   }
 }
 
+/** Map raw fetch or HTTP exceptions into user-friendly localized UI strings. */
 export function localizeApiError(err: unknown, t: TranslationDict): string {
   if (err instanceof ApiRequestError) {
     if (err.kind === "timeout") return t.location.timeoutError;
@@ -86,6 +88,7 @@ async function fetchJsonWithTimeout<T>(
   }
 }
 
+/** Fetch current AQI reading for a query or coarse GPS coordinates. */
 export async function fetchAQI(params: {
   query?: string;
   lat?: number;
@@ -100,6 +103,7 @@ export async function fetchAQI(params: {
   return fetchJsonWithTimeout<AQIData>(`/api/v1/aqi?${sp.toString()}`);
 }
 
+/** Request personalized daily Clean Air Plan for the household profile. */
 export async function generateDailyPlan(payload: {
   location: string;
   lat?: number;
@@ -113,6 +117,7 @@ export async function generateDailyPlan(payload: {
   });
 }
 
+/** Request multi-step 7-day weekly air quality outlook and action plan. */
 export async function generateWeeklyPlan(payload: {
   location: string;
   profile: HouseholdProfile;
@@ -124,6 +129,7 @@ export async function generateWeeklyPlan(payload: {
   });
 }
 
+/** Event callbacks invoked during Vayu SSE streaming responses. */
 export interface StreamCallbacks {
   onMetadata: (meta: {
     kb_citations: CitationItem[];
@@ -136,6 +142,7 @@ export interface StreamCallbacks {
   onDone: (mode: string) => void;
 }
 
+/** Stream localized Vayu chat answer chunks over Server-Sent Events. */
 export async function streamChatQuestion(
   payload: {
     question: string;
@@ -190,6 +197,7 @@ export async function streamChatQuestion(
   }
 }
 
+/** Upload a room or outdoor photo for in-memory EXIF stripping and analysis. */
 export async function analyzeRoomPhoto(params: {
   file: File;
   note: string;
@@ -207,6 +215,7 @@ export async function analyzeRoomPhoto(params: {
   });
 }
 
+/** Generate a shareable AQI-themed Clean Air Plan PNG card. */
 export async function generatePlanCard(payload: {
   location: string;
   aqi: number;
@@ -222,6 +231,7 @@ export async function generatePlanCard(payload: {
   });
 }
 
+/** Request backend-synthesized audio (Gemini TTS or gTTS fallback) for Read Aloud. */
 export async function requestSpeechAudio(
   text: string,
   language: Language,
@@ -235,6 +245,7 @@ export async function requestSpeechAudio(
   });
 }
 
+/** Upload recorded audio blob to transcribe spoken Vayu input. */
 export async function transcribeAudioFile(
   file: Blob,
   language: Language

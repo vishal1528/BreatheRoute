@@ -21,7 +21,12 @@ from app.llm.gemini_helpers import (
     thinking_config,
 )
 from app.llm.prompts import language_style_instruction
-from app.llm.schemas import LLMUsage, _GeminiVisionSchema, sanitize_error_details
+from app.llm.schemas import (
+    LLM_PROVIDER_ERRORS,
+    LLMUsage,
+    _GeminiVisionSchema,
+    sanitize_error_details,
+)
 from app.models.aqi import AQIData
 from app.models.profile import HouseholdProfile, Language
 from app.models.vision import VisionAnalysisResponse
@@ -85,7 +90,7 @@ async def analyze_image_with_gemini(
                 parsed.model_copy(update={"exif_stripped": True, "generation_mode": "gemini"}),
                 extract_usage(response),
             )
-        except Exception as exc:
+        except LLM_PROVIDER_ERRORS as exc:
             last_err = exc
             log_event(logger, "vision_model_retry", model=model_name, **sanitize_error_details(exc))
     raise last_err or RuntimeError("All Gemini vision attempts failed")
@@ -113,7 +118,7 @@ async def generate_card_image_with_imagen(
             img_bytes = getattr(generated[0].image, "image_bytes", None)
             if isinstance(img_bytes, bytes):
                 return img_bytes, "gemini_imagen"
-    except Exception as exc:
+    except LLM_PROVIDER_ERRORS as exc:
         log_event(logger, "image_gen_fallback", **sanitize_error_details(exc))
     return None, "fallback_card"
 
@@ -166,7 +171,7 @@ async def transcribe_audio_with_gemini(
                 str(data.get("detected_language") or language_hint)[:MAX_LANG_HINT_CHARS],
                 "gemini",
             )
-        except Exception as exc:
+        except LLM_PROVIDER_ERRORS as exc:
             last_err = exc
             log_event(
                 logger, "voice_transcribe_retry", model=model_name, **sanitize_error_details(exc)
@@ -212,7 +217,7 @@ async def synthesize_speech_with_gemini(
                 mime = str(getattr(inline, "mime_type", None) or "audio/wav")
                 return inline.data, mime, "gemini_tts"
         mark_disabled(time.monotonic() + COOLDOWN_SECONDS_CLIENT_ERR)
-    except Exception as exc:
+    except LLM_PROVIDER_ERRORS as exc:
         mark_disabled(time.monotonic() + COOLDOWN_SECONDS_CLIENT_ERR)
         log_event(logger, "gemini_tts_fallback", **sanitize_error_details(exc))
     return None, "audio/wav", "gemini_tts_unavailable"

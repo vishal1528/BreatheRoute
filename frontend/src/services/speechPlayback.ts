@@ -47,6 +47,7 @@ function unlockAudioContext(): AudioContext | null {
   }
 }
 
+/** Cancel all active browser or backend audio playback and abort pending TTS fetches. */
 export function stopAllSpeech(): void {
   speechRequestSeq += 1;
   if (activeSpeechAbort) {
@@ -75,6 +76,7 @@ export function stopAllSpeech(): void {
   speechStopListeners.forEach((cb) => cb());
 }
 
+/** Subscribe to global speech-stop notifications and return an unsubscribe callback. */
 export function onSpeechStopped(listener: () => void): () => void {
   speechStopListeners.add(listener);
   return () => speechStopListeners.delete(listener);
@@ -193,6 +195,7 @@ function speakWithBrowserSynthesis(params: {
   window.speechSynthesis.speak(utterance);
 }
 
+/** Read text aloud using a matching local browser voice or pipelined backend TTS audio. */
 export async function speakTextSmart(params: {
   text: string;
   language: Language;

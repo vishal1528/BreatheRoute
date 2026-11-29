@@ -64,7 +64,7 @@ export function ChatMessageList({ messages, speakingMsgId, t, onReadReply }: Cha
               <button
                 type="button"
                 className="btn btn-secondary"
-                style={{ minHeight: "34px", padding: "0.25rem 0.6rem", fontSize: "0.82rem" }}
+                style={{ minHeight: "44px", padding: "0.35rem 0.75rem", fontSize: "0.84rem" }}
                 onClick={() => onReadReply(msg)}
               >
                 {speakingMsgId === msg.id ? t.chat.stopReplyBtn : t.chat.readReplyBtn}

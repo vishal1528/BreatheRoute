@@ -68,6 +68,7 @@ function resolveWithLocalFallback(fetched: AQIData, targetLocation: string): AQI
   return fetched;
 }
 
+/** Manage AQI lookup, offline fallbacks, household profile persistence, and plan workflow state. */
 export function useCleanAirSession() {
   const [step, setStep] = useState<Step>(1);
   const [tab, setTab] = useState<PlanTab>("today");

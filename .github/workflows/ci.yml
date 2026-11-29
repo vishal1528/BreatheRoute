@@ -24,7 +24,7 @@ jobs:
         run: npm run format:check
       - name: TypeScript typecheck
         run: npm run typecheck
-      - name: ESLint check
+      - name: ESLint + jsx-a11y check
         run: npm run lint
       - name: Run Vitest with coverage thresholds
         run: npm run test:coverage
@@ -57,16 +57,23 @@ jobs:
         with:
           name: frontend-dist
           path: frontend/dist
-      - name: Ruff lint & complexity check
+      - name: Ruff lint, dead-code & complexity check
         run: ruff check backend tests evals
       - name: Black formatting check
         run: black --check backend tests evals
       - name: Mypy strict type check
         run: mypy backend/app
-      - name: Run pytest with >=92% total & >=85% per-service coverage
+      - name: Bandit SAST security scan
+        run: bandit -r backend/app -ll
+      - name: Vulture dead-code check
+        run: vulture backend tests evals --min-confidence 80
+      - name: Secret pattern scan across tracked files
         run: |
-          pytest --cov=backend/app --cov-fail-under=92 --cov-report=json:coverage.json --cov-report=term-missing
-          python -c "import json; data = json.load(open('coverage.json')); bad = [(f, round(m['summary']['percent_covered'], 1)) for f, m in data['files'].items() if 'services' in f.replace('\\\\', '/') and m['summary']['num_statements'] > 0 and m['summary']['percent_covered'] < 85.0]; assert not bad, f'Services below 85%: {bad}'"
+          python -c "import re, subprocess, pathlib; pat = re.compile(r'(?:AIza[0-9A-Za-z_-]{30,}|sk-[0-9A-Za-z]{20,}|ghp_[0-9A-Za-z]{20,}|-----BEGIN (?:RSA|EC|PRIVATE) KEY-----)'); hits = [f for f in subprocess.check_output(['git', 'ls-files'], text=True).splitlines() if pathlib.Path(f).is_file() and (m := pat.search(pathlib.Path(f).read_text(errors='ignore'))) and 'DummyKey' not in m.group(0)]; assert not hits, f'Potential secrets found: {hits}'"
+      - name: Run pytest with >=95% total & >=90% per-service coverage
+        run: |
+          pytest --cov=backend/app --cov-fail-under=95 --cov-report=json:coverage.json --cov-report=term-missing
+          python -c "import json; data = json.load(open('coverage.json')); bad = [(f, round(m['summary']['percent_covered'], 1)) for f, m in data['files'].items() if 'services' in f.replace('\\\\', '/') and m['summary']['num_statements'] > 0 and m['summary']['percent_covered'] < 90.0]; assert not bad, f'Services below 90%: {bad}'"
       - name: Run mocked GenAI evaluations
         run: python evals/run_eval.py --mock
       - name: Audit production Python dependencies

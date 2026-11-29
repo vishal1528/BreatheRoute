@@ -6,7 +6,7 @@ import hashlib
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 import numpy as np
 from numpy.typing import NDArray
@@ -14,6 +14,7 @@ from numpy.typing import NDArray
 from app.core.config import KB_DIR
 from app.core.logging import get_logger, log_event
 from app.core.security import is_delhi_ncr_location
+from app.llm.schemas import LLM_PROVIDER_ERRORS
 from app.models.chat import CitationItem
 
 logger = get_logger("services.rag")
@@ -22,10 +23,10 @@ try:
     import faiss as _faiss
 
     _HAS_FAISS = True
-    _FAISS_MOD = _faiss
+    _FAISS_MOD: Any = _faiss
 except ImportError:  # pragma: no cover - optional fallback path
     _HAS_FAISS = False
-    _FAISS_MOD = None  # type: ignore[assignment]
+    _FAISS_MOD = None
 
 _TOKEN_RE = re.compile(
     r"[a-z0-9\u0900-\u097f\u0b80-\u0bff\u0c00-\u0c7f\u0d00-\u0d7f]{2,}",
@@ -141,8 +142,7 @@ class HashingEmbedder:
         """Embed a batch of documents deterministically."""
         if not texts:
             return np.zeros((0, self.dimension), dtype=np.float32)
-        matrix = np.vstack([self._encode_one(text) for text in texts]).astype(np.float32)
-        return matrix
+        return np.vstack([self._encode_one(text) for text in texts]).astype(np.float32)
 
     def embed_query(self, text: str) -> NDArray[np.float32]:
         """Embed a single query string."""
@@ -193,7 +193,7 @@ class GeminiEmbedder:
                     raise ValueError("Empty embedding values returned")
                 vectors.append(self._normalize(list(emb)))
             return np.vstack(vectors).astype(np.float32)
-        except Exception as exc:
+        except LLM_PROVIDER_ERRORS as exc:
             log_event(logger, "gemini_embed_fallback", reason=type(exc).__name__)
             return self._fallback.embed_texts(texts)
 
@@ -209,7 +209,7 @@ class GeminiEmbedder:
             if not emb:
                 raise ValueError("Empty embedding values returned")
             return self._normalize(list(emb))
-        except Exception as exc:
+        except LLM_PROVIDER_ERRORS as exc:
             log_event(logger, "gemini_query_embed_fallback", reason=type(exc).__name__)
             return self._fallback.embed_query(normalize_multilingual_query(text))
 
@@ -311,7 +311,8 @@ class KnowledgeBaseIndex:
         normalized = normalize_multilingual_query(query)
         q_vec = self.embedder.embed_query(normalized).reshape(1, -1)
         if self._faiss_index is not None and _HAS_FAISS:
-            scores_arr, idx_arr = self._faiss_index.search(q_vec, len(self.chunks))  # type: ignore[attr-defined]
+            faiss_idx: Any = self._faiss_index
+            scores_arr, idx_arr = faiss_idx.search(q_vec, len(self.chunks))
             dense_scores = np.zeros(len(self.chunks), dtype=np.float32)
             for pos, chunk_idx in enumerate(idx_arr[0]):
                 if 0 <= int(chunk_idx) < len(self.chunks):

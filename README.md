@@ -1,9 +1,17 @@
 # BreatheRoute: plan your family's cleaner-air day.
 
+[![CI](https://github.com/vishal1528/BreatheRoute/actions/workflows/ci.yml/badge.svg)](https://github.com/vishal1528/BreatheRoute/actions/workflows/ci.yml)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
+![TypeScript 5.6](https://img.shields.io/badge/typescript-5.6-3178C6?logo=typescript&logoColor=white)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+
 **BreatheRoute** is a GenAI-powered, privacy-first air-quality assistant that helps families and housing societies (RWAs) navigate air pollution (with rich Delhi-NCR GRAP support when in NCR, and clean location-scoped guidance for any city worldwide). Every screen answers one practical question: **"What should my family do today, and what difference will it make?"**
 
 - **Live Deployment (Render Free Tier)**: https://breatheroute.onrender.com/
 - **Architecture & Trade-offs**: [DESIGN.md](DESIGN.md)
+- **Testing & Quality Gates**: [docs/TESTING.md](docs/TESTING.md)
+- **Accessibility (WCAG 2.2 AA)**: [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md)
+- **Security & Contributing**: [SECURITY.md](SECURITY.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [CHANGELOG.md](CHANGELOG.md)
 
 > *General air-quality guidance only — not medical advice. Consult a doctor promptly for respiratory symptoms.*
 
@@ -68,7 +76,7 @@ flowchart LR
 ### How to Add Another Language
 
 1. Add the ISO code to `Language` in `backend/app/models/profile.py` and add its localized disclaimer, emergency escalation, prompts, and card strings in `backend/app/core/config.py`, `backend/app/llm/safety.py`, `backend/app/llm/prompts.py`, `backend/app/llm/fallback_texts.py`, `backend/app/data/localized_plan_text.json`, `backend/app/services/voice.py`, and `backend/app/services/card.py`.
-2. Add the script's OFL Noto font to `backend/app/data/fonts/` and map it in `backend/app/services/card_fonts.py` (`FONT_FILE_BY_LANG`) and `frontend/src/styles.css` (`@font-face`).
+2. Add the script's OFL Noto font to `backend/app/data/fonts/` and map it in `backend/app/services/card_fonts.py` (`FONT_FILE_BY_LANG`) and `frontend/src/styles/base.css` (`@font-face`).
 3. Create `frontend/src/i18n/<code>.json` matching `en.json` keys and register it in `frontend/src/i18n/index.ts`, `frontend/src/types/api.ts`, and `frontend/src/services/speechRecognition.ts`.
 4. Add Q&A cases to [golden_qa.json](evals/golden_qa.json) and run `pytest`, `vitest`, and `python evals/run_eval.py --mock`.
 
@@ -85,6 +93,11 @@ flowchart LR
   - `hooks/`: `useCleanAirSession.ts`, `useVayuVoice.ts`, `useDialogFocusTrap.ts`, and `chatPromptHelpers.ts`.
   - `components/`: `AQIBanner.tsx`, `AtAGlanceCard.tsx`, `DailyPlanView.tsx`, `FamilyTipsCard.tsx`, `ImpactExposureChip.tsx`, `ChatAssistant.tsx`, `ChatMessageList.tsx`, `LocationPicker.tsx`, `OnboardingForm.tsx`, `SharePlanModal.tsx`, `SkeletonCards.tsx`, `VisionCheck.tsx`, and `WeeklyPlanView.tsx`.
   - `services/`: `api.ts`, `storage.ts`, and modular speech utilities (`speech.ts` facade over `speechPlayback.ts`, `speechRecognition.ts`, `speechUtils.ts`).
+  - `styles/`: `styles.css` entry importing ordered CSS layers (`tokens.css`, `base.css`, `layout.css`, `components.css`, `vayu.css`, `a11y.css`).
+  - `tests/`: `App.test.tsx`, `PolishComponents.test.tsx`, `ComponentsAndErrors.test.tsx`, `Accessibility.test.tsx` (`vitest-axe`), `themeContrast.test.ts`, `speech.test.ts`, and `i18n.test.ts`.
+- **Backend Tests & Docs**:
+  - `tests/`: Pytest unit/API suites (`test_*.py`), Hypothesis property tests (`test_properties.py`), security hardening tests (`test_security_hardening.py`), and SPA integration tests (`test_spa_and_evals.py`).
+  - `docs/`: [TESTING.md](docs/TESTING.md) and [ACCESSIBILITY.md](docs/ACCESSIBILITY.md).
 
 ---
 
@@ -137,6 +150,7 @@ Copy [.env.example](.env.example) to `.env` to enable live APIs:
 | `ENABLE_SEARCH_GROUNDING` | `true` | Enables Google Search grounding; auto-retried without search if key quota/tier rejects it |
 | `ENABLE_CONTEXT_CACHING` | `true` | Enables explicit Gemini context cache; auto-skipped with cooldown if key tier quota is 0 |
 | `RATE_LIMIT_PER_MINUTE` | `60` | Per-IP sliding-window limit on `/api/*` |
+| `TRUST_PROXY_HEADERS` | `false` | Opt-in flag to trust `X-Forwarded-For` proxy client IPs in rate limiting |
 | `CORS_ORIGINS` | localhost + Render URL | Strict CORS origin allowlist (`http://localhost:*`, `http://127.0.0.1:*`, `https://breatheroute.onrender.com`) |
 | `AQI_CACHE_TTL_SECONDS` | `900` | In-memory AQI TTL cache duration |
 | `PLAN_CACHE_TTL_SECONDS` | `1800` | In-memory Daily Plan TTL cache duration |
@@ -145,14 +159,19 @@ Copy [.env.example](.env.example) to `.env` to enable live APIs:
 
 ## Testing, Linting, Evals & Audit
 
+See [docs/TESTING.md](docs/TESTING.md) and [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md) for detailed test matrices and WCAG 2.2 AA audit coverage.
+
 ```bash
-make test                                              # pytest + Hypothesis property tests (>=92% total, >=85% per service)
-make lint                                              # ruff (E,F,I,N,UP,B,S,ASYNC,SIM,RUF,C90,D) + black --check + mypy --strict
+cd frontend && npm ci && npm run build && cd ..           # Build frontend SPA before pytest so SPA route tests run
+make test                                              # pytest + Hypothesis + security tests (>=95% total, >=90% per service)
+make lint                                              # ruff (incl. C901, PIE, RET, ERA, BLE) + black --check + mypy --strict
+make security                                          # bandit -r backend/app -ll
+make deadcode                                          # vulture backend tests evals --min-confidence 80
 make eval                                              # evals/run_eval.py --mock (Q&A + 6-lang plans + Vayu no-AQI)
 make eval-live                                         # manual evaluation against live Gemini API
 make audit                                             # pip-audit -r requirements.txt
-cd frontend && npm run format:check && npm run typecheck && npm run lint   # Prettier + TypeScript strict + ESLint (--max-warnings=0)
-cd frontend && npm run test:coverage                   # Vitest unit/component tests (>=80% coverage threshold)
+cd frontend && npm run format:check && npm run typecheck && npm run lint   # Prettier + TypeScript + ESLint/jsx-a11y (--max-warnings=0)
+cd frontend && npm run test:coverage                   # Vitest + axe coverage (>=90% stmts/lines, >=85% branches/funcs)
 cd frontend && npm run build && npm audit --omit=dev   # Production bundle + runtime dependency audit
 ```
 
