@@ -467,7 +467,16 @@ export function ChatAssistant({
                       </div>
                     )}
 
-                    <div style={{ whiteSpace: "pre-wrap" }}>{msg.text || (msg.streaming ? "..." : "")}</div>
+                    {msg.streaming && !msg.text ? (
+                      <div className="vayu-typing" role="status" aria-label={t.vayu.typing}>
+                        <span className="sr-only">{t.vayu.typing}</span>
+                        <span className="vayu-typing-dot" aria-hidden="true" />
+                        <span className="vayu-typing-dot" aria-hidden="true" />
+                        <span className="vayu-typing-dot" aria-hidden="true" />
+                      </div>
+                    ) : (
+                      <div style={{ whiteSpace: "pre-wrap" }}>{msg.text}</div>
+                    )}
 
                     {msg.role === "assistant" && !msg.streaming && msg.text && (
                       <div style={{ marginTop: "0.5rem" }}>

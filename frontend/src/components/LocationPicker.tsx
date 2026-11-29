@@ -3,6 +3,7 @@ import type { TranslationDict } from "../i18n";
 import { doesAqiMatchQuery } from "../services/storage";
 import type { AQIData, Language } from "../types/api";
 import { AQIBanner, formatObservedTime } from "./AQIBanner";
+import { AQISkeletonCard } from "./SkeletonCards";
 
 interface LocationPickerProps {
   location: string;
@@ -76,7 +77,7 @@ export function LocationPicker({
             placeholder={t.location.placeholder}
             aria-label={t.location.placeholder}
           />
-          <button type="submit" className="btn btn-primary" disabled={loading}>
+          <button type="submit" className="btn btn-secondary" disabled={loading}>
             {loading ? "..." : t.location.checkBtn}
           </button>
           <button type="button" className="btn btn-secondary" onClick={onUseGps} disabled={loading}>
@@ -108,7 +109,7 @@ export function LocationPicker({
             <div className="chip-row" style={{ margin: 0 }}>
               <button
                 type="button"
-                className="btn btn-primary"
+                className="btn btn-secondary"
                 onClick={() => onFetchLocation(draftLoc, true)}
                 disabled={loading}
               >
@@ -164,6 +165,8 @@ export function LocationPicker({
         )}
       </section>
 
+      {loading && !aqi && <AQISkeletonCard label={t.loading.checkingAir} />}
+
       {aqi && (
         <AQIBanner
           aqi={aqi}
@@ -174,7 +177,7 @@ export function LocationPicker({
         />
       )}
 
-      <div style={{ display: "flex", justifyContent: "flex-end" }}>
+      <div className="mobile-sticky-bar mobile-sticky-end">
         <button
           type="button"
           className="btn btn-primary"

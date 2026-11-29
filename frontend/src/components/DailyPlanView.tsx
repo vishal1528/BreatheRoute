@@ -1,11 +1,79 @@
 import { useEffect, useState } from "react";
 import type { TranslationDict } from "../i18n";
 import { onSpeechStopped, speakTextSmart, stopAllSpeech } from "../services/speech";
-import type { CostTier, DailyPlanResponse, Language } from "../types/api";
+import type {
+  CostTier,
+  DailyPlanResponse,
+  HouseholdMember,
+  HouseholdProfile,
+  ImpactMetric,
+  Language,
+} from "../types/api";
 import { AQIBanner } from "./AQIBanner";
+import { AtAGlanceCard } from "./AtAGlanceCard";
+
+const DEFAULT_PROFILE: HouseholdProfile = {
+  members: [],
+  commute_mode: "metro_bus",
+  home_type: "apartment",
+  cooking_fuel: "lpg",
+  budget: "low",
+  room_area_sqft: 200,
+  language: "en",
+};
+
+const FAMILY_CHIP_META: Array<{ id: HouseholdMember; icon: string }> = [
+  { id: "kids", icon: "👶" },
+  { id: "elderly", icon: "👵" },
+  { id: "asthma_sensitive", icon: "🫁" },
+  { id: "pets", icon: "🐾" },
+];
+
+function ImpactExposureChip({
+  impact,
+  t,
+}: {
+  impact?: ImpactMetric | null;
+  t: TranslationDict;
+}) {
+  if (!impact) return null;
+  const pct = Math.max(0, Math.min(100, Math.round(impact.exposure_reduction_pct)));
+  const after = Math.max(0, 100 - pct);
+  const afterText = t.plan.impactAfterTemplate
+    .replace("{after}", String(after))
+    .replace("{pct}", String(pct));
+
+  return (
+    <div className="impact-chip">
+      <div>
+        <strong>IMPACT:</strong> {impact.summary_line}
+      </div>
+      {pct > 0 && (
+        <div className="impact-bars" aria-label={`${t.plan.impactBefore}, ${afterText}`}>
+          <div className="impact-bar-row">
+            <span className="impact-bar-label">{t.plan.impactBefore}</span>
+            <div className="impact-bar-track" aria-hidden="true">
+              <div className="impact-bar-fill impact-bar-before" style={{ width: "100%" }} />
+            </div>
+          </div>
+          <div className="impact-bar-row">
+            <span className="impact-bar-label">{afterText}</span>
+            <div className="impact-bar-track" aria-hidden="true">
+              <div
+                className="impact-bar-fill impact-bar-after"
+                style={{ width: `${Math.max(4, after)}%` }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 interface DailyPlanViewProps {
   plan: DailyPlanResponse;
+  profile?: HouseholdProfile;
   language: Language;
   t: TranslationDict;
   onOpenShare: () => void;
@@ -14,6 +82,7 @@ interface DailyPlanViewProps {
 
 export function DailyPlanView({
   plan,
+  profile,
   language,
   t,
   onOpenShare,
@@ -78,9 +147,51 @@ export function DailyPlanView({
     });
   };
 
+  const activeProfile = profile ?? DEFAULT_PROFILE;
+  const isHighAqi =
+    plan.aqi_data.band === "poor" ||
+    plan.aqi_data.band === "very_poor" ||
+    plan.aqi_data.band === "severe";
+  const familyChips = FAMILY_CHIP_META.filter((m) =>
+    activeProfile.members.includes(m.id)
+  ).map((m) => {
+    const entry = t.familyTips.chips[m.id];
+    return {
+      id: m.id,
+      icon: m.icon,
+      label: entry.label,
+      tip: isHighAqi ? entry.tipHigh : entry.tipOk,
+    };
+  });
+
   return (
     <div>
       <AQIBanner aqi={plan.aqi_data} language={language} t={t} onRetry={onRetryAqi} />
+
+      <AtAGlanceCard
+        aqi={plan.aqi_data}
+        profile={activeProfile}
+        purifier={plan.purifier_sizing}
+        t={t}
+      />
+
+      {familyChips.length > 0 && (
+        <section className="card" aria-labelledby="family-tips-title">
+          <h3 id="family-tips-title" style={{ marginTop: 0, marginBottom: "0.65rem" }}>
+            {t.familyTips.heading}
+          </h3>
+          <div className="family-tips-list" role="list" aria-label={t.familyTips.heading}>
+            {familyChips.map((chip) => (
+              <div key={chip.id} className="family-tip-chip" role="listitem">
+                <span className="family-tip-badge">
+                  <span aria-hidden="true">{chip.icon}</span> {chip.label}
+                </span>
+                <span className="family-tip-text">{chip.tip}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       <div className="card">
         <div
@@ -99,7 +210,7 @@ export function DailyPlanView({
               {plan.cache_hit && <span className="badge">{t.plan.cachedBadge}</span>}
             </div>
           </div>
-          <div className="no-print" style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
+          <div className="mobile-sticky-bar no-print">
             <button
               type="button"
               className="btn btn-secondary"
@@ -185,11 +296,7 @@ export function DailyPlanView({
                 </span>
               )}
               <p style={{ margin: "0.35rem 0 0" }}>{item.guidance}</p>
-              {item.impact && (
-                <div className="impact-chip">
-                  <strong>IMPACT:</strong> {item.impact.summary_line}
-                </div>
-              )}
+              <ImpactExposureChip impact={item.impact} t={t} />
             </article>
           ))}
         </div>
@@ -222,11 +329,7 @@ export function DailyPlanView({
                   {hack.note}
                 </p>
               )}
-              {hack.impact && (
-                <div className="impact-chip">
-                  <strong>IMPACT:</strong> {hack.impact.summary_line}
-                </div>
-              )}
+              <ImpactExposureChip impact={hack.impact} t={t} />
             </article>
           ))}
         </div>
@@ -267,11 +370,7 @@ export function DailyPlanView({
               </div>
               <h4 style={{ margin: "0.4rem 0 0.2rem" }}>{alt.title}</h4>
               <p style={{ margin: 0 }}>{alt.description}</p>
-              {alt.impact && (
-                <div className="impact-chip">
-                  <strong>IMPACT:</strong> {alt.impact.summary_line}
-                </div>
-              )}
+              <ImpactExposureChip impact={alt.impact} t={t} />
             </article>
           ))}
         </div>

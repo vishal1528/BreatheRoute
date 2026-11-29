@@ -8,7 +8,8 @@
   "steps": {
     "location": "1. Location & AQI",
     "profile": "2. Family Profile",
-    "plan": "3. Today's Clean Air Plan"
+    "plan": "3. Today's Clean Air Plan",
+    "progressTemplate": "Step {current} of {total}"
   },
   "controls": {
     "language": "Language"
@@ -44,6 +45,11 @@
     "estimatedPrefix": "Showing saved/cached reading from",
     "demoPrefix": "Demo data (not live) · Snapshot from",
     "retryBtn": "Retry",
+    "gaugeAriaTemplate": "AQI gauge showing {aqi}, {band}",
+    "updatedJustNow": "Updated just now",
+    "updatedMinsAgo": "Updated {n} min ago",
+    "updatedHoursAgo": "Updated {n} hr ago",
+    "updatedAtPrefix": "Updated",
     "sources": {
       "waqi": "Live (WAQI)",
       "openaq": "Live (OpenAQ)",
@@ -115,7 +121,68 @@
     "tierLow": "LOW COST",
     "tierHigher": "HIGHER COST",
     "kbRefsTitle": "Curated Knowledge References",
-    "advisoriesTitle": "Live Advisory Links (Separated from Curated KB)"
+    "advisoriesTitle": "Live Advisory Links (Separated from Curated KB)",
+    "impactBefore": "Before: 100%",
+    "impactAfterTemplate": "After: {after}% (-{pct}%)"
+  },
+  "glance": {
+    "heading": "At a glance",
+    "sub": "Derived from today's AQI band and your household profile",
+    "status": {
+      "yes": "Yes",
+      "careful": "Careful",
+      "no": "No"
+    },
+    "tiles": {
+      "goOutside": "Go outside?",
+      "mask": "Mask?",
+      "windows": "Open windows?",
+      "purifier": "Run purifier?"
+    },
+    "reasons": {
+      "goYes": "Good air for normal outdoor walks and play.",
+      "goCarefulVuln": "Keep outdoor time brief and watch kids, elders, or asthma symptoms.",
+      "goCareful": "Light errands are fine; avoid heavy roadside workouts.",
+      "goNo": "Avoid outdoor play and exercise until AQI improves.",
+      "maskNo": "No mask needed in clean air today.",
+      "maskCareful": "Carry an N95 / FFP2 mask near busy roads or for sensitive lungs.",
+      "maskYes": "Wear a snug N95 / FFP2 mask outdoors.",
+      "windowsYes": "Cross-ventilate rooms freely for fresh air.",
+      "windowsCareful": "Open opposite windows briefly (15–25 min) during 13:00–16:00 only.",
+      "windowsNo": "Keep doors and windows closed against heavy smog.",
+      "purifierNo": "Natural ventilation suffices; keep floors damp-mopped.",
+      "purifierCareful": "Use a bedroom filter ({cadr} m³/hr) overnight if sensitive.",
+      "purifierYes": "Run a HEPA or DIY box-fan filter ({cadr} m³/hr) in closed rooms."
+    }
+  },
+  "familyTips": {
+    "heading": "Family priority tips",
+    "chips": {
+      "kids": {
+        "label": "Child",
+        "tipHigh": "Move active play indoors today; children breathe faster per kg body weight.",
+        "tipOk": "Pick quiet parks away from traffic and pause play if coughing starts."
+      },
+      "elderly": {
+        "label": "Elderly",
+        "tipHigh": "Keep morning walks indoors and watch for breathlessness or fatigue.",
+        "tipOk": "Choose warm midday walks in sheltered areas instead of dawn chill."
+      },
+      "asthma_sensitive": {
+        "label": "Asthma",
+        "tipHigh": "Keep rescue inhalers within reach and stay in a filtered bedroom.",
+        "tipOk": "Carry prescribed inhalers outside and wear an N95 near traffic dust."
+      },
+      "pets": {
+        "label": "Pets",
+        "tipHigh": "Keep walks brief off main roads and wipe paws with a damp cloth.",
+        "tipOk": "Avoid dusty kerbsides on walks and keep clean indoor drinking water."
+      }
+    }
+  },
+  "loading": {
+    "checkingAir": "Checking live air quality...",
+    "buildingPlan": "Personalizing today's Clean Air Plan..."
   },
   "weekly": {
     "heading": "7-Day Agentic Clean Air Planner",
@@ -166,6 +233,7 @@
     "noAqiNotice": "No valid AQI reading for this location right now — answering general questions only.",
     "aqiContextPrefix": "Active context:",
     "emptyHistory": "Your Vayu conversation stays open cleanly across all steps and tabs.",
+    "typing": "Vayu is typing...",
     "stepNames": {
       "location": "Location & AQI",
       "profile": "Family Profile",

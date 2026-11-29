@@ -168,15 +168,7 @@ export function OnboardingForm({
         />
       </div>
 
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          flexWrap: "wrap",
-          gap: "0.6rem",
-          marginTop: "1.25rem",
-        }}
-      >
+      <div className="mobile-sticky-bar">
         <button type="button" className="btn btn-secondary" onClick={onBack}>
           {t.profile.backBtn}
         </button>

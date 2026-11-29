@@ -34,6 +34,7 @@ import { OnboardingForm } from "./components/OnboardingForm";
 import { DailyPlanView } from "./components/DailyPlanView";
 import { SharePlanModal } from "./components/SharePlanModal";
 import { ChatAssistant } from "./components/ChatAssistant";
+import { PlanSkeletonView } from "./components/SkeletonCards";
 
 const WeeklyPlanView = lazy(() =>
   import("./components/WeeklyPlanView").then((m) => ({ default: m.WeeklyPlanView }))
@@ -369,6 +370,12 @@ export function App() {
         </div>
       )}
 
+      <div className="step-progress no-print" aria-live="polite">
+        {t.steps.progressTemplate
+          .replace("{current}", String(step))
+          .replace("{total}", "3")}
+      </div>
+
       <nav className="stepper no-print" aria-label="3-step clean air workflow">
         <button
           type="button"
@@ -407,7 +414,11 @@ export function App() {
           </div>
         )}
 
-        {step === 1 && (
+        {loadingPlan ? (
+          <PlanSkeletonView label={t.loading.buildingPlan} />
+        ) : (
+          <>
+            {step === 1 && (
           <LocationPicker
             location={location}
             aqi={aqi}
@@ -471,6 +482,7 @@ export function App() {
             {tab === "today" && plan && (
               <DailyPlanView
                 plan={plan}
+                profile={profile}
                 language={profile.language}
                 t={t}
                 onOpenShare={() => setShareOpen(true)}
@@ -493,6 +505,8 @@ export function App() {
               )}
             </Suspense>
           </div>
+        )}
+          </>
         )}
       </main>
 

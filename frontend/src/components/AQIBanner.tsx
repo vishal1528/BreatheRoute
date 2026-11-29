@@ -44,6 +44,27 @@ export function formatObservedTime(iso: string): string {
   }
 }
 
+export function formatRelativeUpdated(iso: string, t: TranslationDict): string {
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) {
+    return `${t.aqi.updatedAtPrefix}: ${iso}`;
+  }
+  const diffMin = Math.max(0, Math.floor((Date.now() - dt.getTime()) / 60000));
+  if (diffMin < 1) {
+    return t.aqi.updatedJustNow;
+  }
+  if (diffMin < 60) {
+    return t.aqi.updatedMinsAgo.replace("{n}", String(diffMin));
+  }
+  const diffHours = Math.floor(diffMin / 60);
+  if (diffHours < 24) {
+    return t.aqi.updatedHoursAgo.replace("{n}", String(diffHours));
+  }
+  return `${t.aqi.updatedAtPrefix}: ${formatObservedTime(iso)}`;
+}
+
+const GAUGE_ARC_LEN = Math.PI * 72; // ~226.19
+
 interface AQIBannerProps {
   aqi: AQIData;
   language: Language;
@@ -55,9 +76,17 @@ interface AQIBannerProps {
 export function AQIBanner({ aqi, language, t, onRetry, retrying = false }: AQIBannerProps) {
   const bandLabel = formatAqiBandLabel(aqi, language);
   const sourceText = formatAqiSourceLabel(aqi.source, t);
+  const updatedText = formatRelativeUpdated(aqi.observed_at, t);
   const isDemo = aqi.source === "demo";
   const isNonLive =
     aqi.is_fallback || aqi.source === "cache" || aqi.source === "local_cache" || isDemo;
+
+  const clampedRatio = Math.max(0, Math.min(1, aqi.aqi / 500));
+  const needleAngleDeg = -90 + clampedRatio * 180;
+  const activeStrokeLen = Math.round(clampedRatio * GAUGE_ARC_LEN * 10) / 10;
+  const gaugeAria = t.aqi.gaugeAriaTemplate
+    .replace("{aqi}", String(aqi.aqi))
+    .replace("{band}", bandLabel);
 
   return (
     <section
@@ -65,7 +94,48 @@ export function AQIBanner({ aqi, language, t, onRetry, retrying = false }: AQIBa
       aria-live="polite"
       aria-label={`Current AQI ${aqi.aqi}, ${bandLabel}`}
     >
-      <div style={{ flex: 1 }}>
+      <div className="aqi-gauge-wrap">
+        <svg
+          className="aqi-gauge-svg"
+          viewBox="0 0 180 106"
+          role="img"
+          aria-label={gaugeAria}
+        >
+          <path
+            d="M 18 90 A 72 72 0 0 1 162 90"
+            fill="none"
+            stroke="var(--theme-border)"
+            strokeOpacity="0.35"
+            strokeWidth="12"
+            strokeLinecap="round"
+          />
+          <path
+            d="M 18 90 A 72 72 0 0 1 162 90"
+            fill="none"
+            stroke="var(--theme-accent)"
+            strokeWidth="12"
+            strokeLinecap="round"
+            strokeDasharray={`${activeStrokeLen} ${GAUGE_ARC_LEN}`}
+          />
+          <g className="aqi-gauge-needle" transform={`rotate(${needleAngleDeg} 90 90)`}>
+            <line
+              x1="90"
+              y1="90"
+              x2="90"
+              y2="28"
+              stroke="var(--theme-banner-text)"
+              strokeWidth="4"
+              strokeLinecap="round"
+            />
+          </g>
+          <circle cx="90" cy="90" r="6" fill="var(--theme-banner-text)" />
+        </svg>
+        <div className="aqi-big-number" aria-hidden="true">
+          {aqi.aqi}
+        </div>
+      </div>
+
+      <div style={{ flex: 1, minWidth: "220px" }}>
         <div style={{ fontWeight: 800, fontSize: "1.05rem" }}>{aqi.location_name}</div>
         <div className="aqi-score">
           AQI {aqi.aqi} · {BAND_SYMBOL[aqi.band]} {bandLabel}
@@ -85,6 +155,7 @@ export function AQIBanner({ aqi, language, t, onRetry, retrying = false }: AQIBa
           <span className="badge">
             {t.aqi.sourceLabel}: {sourceText}
           </span>
+          <span className="badge">{updatedText}</span>
           {!isNonLive && <span className="badge">{t.aqi.liveBadge}</span>}
           {isDemo && <span className="badge">{t.aqi.demoBadge}</span>}
         </div>
