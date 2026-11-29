@@ -214,5 +214,163 @@ describe("6-Language Speech Locale & Fallback Behavior", () => {
     expect(callArgs[0]).toBe("/api/v1/voice/transcribe");
     const sentForm = (callArgs[1] as { body: FormData }).body;
     expect(sentForm.get("language_hint")).toBe("ta");
+
+    // MP4 codec blobs upload as .mp4 instead of hardcoded .webm
+    await transcribeUploadedOrRecordedBlob(
+      new Blob(["m4a"], { type: "audio/mp4;codecs=mp4a.40.2" }),
+      "te"
+    );
+    const secondForm = (fetchMock.mock.calls[1][1] as { body: FormData }).body;
+    const uploadedFile = secondForm.get("file") as File;
+    expect(uploadedFile.name).toBe("voice.mp4");
+    expect(secondForm.get("language_hint")).toBe("te");
+  });
+
+  it("ignores stale in-flight speech error after stopAllSpeech / language switch", async () => {
+    vi.stubGlobal("speechSynthesis", {
+      getVoices: () => [{ lang: "en-IN", name: "English Only" } as SpeechSynthesisVoice],
+      speak: vi.fn(),
+      cancel: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+
+    let resolvePending!: (val: unknown) => void;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            resolvePending = resolve;
+          })
+      )
+    );
+
+    const onUnavailableMr = vi.fn();
+    const pendingPromise = speakTextSmart({
+      text: "सकाळी बाहेर जाऊ नका.",
+      language: "mr",
+      unavailableMessage: "या डिव्हाइसवर मराठी आवाज उपलब्ध नाही.",
+      onEnd: vi.fn(),
+      onUnavailable: onUnavailableMr,
+    });
+
+    // User switches language to Tamil before Marathi request finishes
+    await vi.waitFor(() => expect(resolvePending).toBeDefined());
+    stopAllSpeech();
+    resolvePending({
+      ok: true,
+      json: async () => ({
+        audio_base64: null,
+        mime_type: "audio/wav",
+        use_browser_tts: false,
+        language: "mr",
+        text: "सकाळी बाहेर जाऊ नका.",
+        unavailable_reason: "या डिव्हाइसवर मराठी आवाज उपलब्ध नाही.",
+        generation_mode: "gemini_tts_unavailable",
+      }),
+    });
+    await pendingPromise;
+    expect(onUnavailableMr).not.toHaveBeenCalled();
+  });
+
+  it("reports SpeechRecognition errors so UI can fall back to MediaRecorder STT", () => {
+    const onError = vi.fn();
+    const onEnd = vi.fn();
+    let triggerError!: (ev: { error: string }) => void;
+
+    vi.stubGlobal(
+      "SpeechRecognition",
+      function (this: Record<string, unknown>) {
+        this.start = () => {
+          triggerError = this.onerror as (ev: { error: string }) => void;
+        };
+        this.stop = vi.fn();
+      }
+    );
+
+    startVoiceRecognition("ml", vi.fn(), onEnd, onError);
+    triggerError({ error: "language-not-supported" });
+    expect(onError).toHaveBeenCalledWith("language-not-supported");
+    expect(onEnd).toHaveBeenCalled();
+  });
+
+  it("falls back to click-unlocked AudioContext if delayed HTMLAudioElement.play hits NotAllowedError", async () => {
+    vi.stubGlobal("speechSynthesis", {
+      getVoices: () => [{ lang: "en-IN", name: "English Only" } as SpeechSynthesisVoice],
+      speak: vi.fn(),
+      cancel: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+    vi.stubGlobal(
+      "Audio",
+      function (this: Record<string, unknown>) {
+        this.play = vi.fn().mockRejectedValue(new DOMException("Blocked", "NotAllowedError"));
+        this.pause = vi.fn();
+      }
+    );
+
+    const startSpy = vi.fn();
+    const stopSpy = vi.fn();
+    const closeSpy = vi.fn().mockResolvedValue(undefined);
+    let capturedNode = { onended: null as (() => void) | null };
+    vi.stubGlobal(
+      "AudioContext",
+      function (this: Record<string, unknown>) {
+        this.state = "running";
+        this.destination = {};
+        this.resume = vi.fn().mockResolvedValue(undefined);
+        this.close = closeSpy;
+        this.decodeAudioData = vi.fn().mockResolvedValue({ duration: 1.5 });
+        this.createBufferSource = () => {
+          const node = {
+            buffer: null,
+            connect: vi.fn(),
+            start: startSpy,
+            stop: stopSpy,
+            onended: null as (() => void) | null,
+          };
+          capturedNode = node;
+          return node;
+        };
+      }
+    );
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          audio_base64: "SUQzZmFrZW1wMw==",
+          mime_type: "audio/mpeg",
+          use_browser_tts: false,
+          language: "ml",
+          text: "വന്ദനം",
+          unavailable_reason: null,
+          generation_mode: "gtts",
+        }),
+      })
+    );
+
+    const onStart = vi.fn();
+    const onEnd = vi.fn();
+    const onUnavailable = vi.fn();
+    await speakTextSmart({
+      text: "വന്ദനം",
+      language: "ml",
+      unavailableMessage: "Unavailable",
+      onStart,
+      onEnd,
+      onUnavailable,
+    });
+
+    expect(onStart).toHaveBeenCalledTimes(1);
+    expect(startSpy).toHaveBeenCalledWith(0);
+    expect(onUnavailable).not.toHaveBeenCalled();
+
+    capturedNode.onended?.();
+    expect(onEnd).toHaveBeenCalledTimes(1);
+    expect(closeSpy).toHaveBeenCalled();
   });
 });

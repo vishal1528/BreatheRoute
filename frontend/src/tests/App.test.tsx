@@ -665,4 +665,105 @@ describe("BreatheRoute PWA", () => {
       ).toBeInTheDocument()
     );
   });
+
+  it("keeps Vayu mic accessible across all 6 languages and falls back to MediaRecorder STT", async () => {
+    const fetchMock = vi.fn().mockImplementation((url: string) => {
+      if (url.includes("/api/v1/voice/transcribe")) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            transcript: "இன்று வெளியே விளையாடலாமா?",
+            detected_language: "ta",
+            generation_mode: "gemini",
+          }),
+        });
+      }
+      return Promise.resolve({ ok: true, json: async () => MOCK_AQI });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    let triggerSpeechError!: (ev: { error: string }) => void;
+    vi.stubGlobal(
+      "SpeechRecognition",
+      function (this: Record<string, unknown>) {
+        this.start = () => {
+          triggerSpeechError = this.onerror as (ev: { error: string }) => void;
+        };
+        this.stop = vi.fn();
+      }
+    );
+
+    const stopTrackSpy = vi.fn();
+    let mediaRecorderInst: {
+      state: string;
+      mimeType: string;
+      ondataavailable: ((e: { data: Blob }) => void) | null;
+      onstop: (() => void) | null;
+      start: () => void;
+      stop: () => void;
+    } | null = null;
+
+    class MockMediaRecorder {
+      state = "inactive";
+      mimeType = "audio/webm;codecs=opus";
+      ondataavailable: ((e: { data: Blob }) => void) | null = null;
+      onstop: (() => void) | null = null;
+      static isTypeSupported = () => true;
+      start() {
+        this.state = "recording";
+        // eslint-disable-next-line @typescript-eslint/no-this-alias
+        mediaRecorderInst = this;
+      }
+      stop() {
+        this.state = "inactive";
+        this.ondataavailable?.({ data: new Blob(["webm-ta"], { type: this.mimeType }) });
+        this.onstop?.();
+      }
+    }
+    vi.stubGlobal("MediaRecorder", MockMediaRecorder);
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: vi.fn().mockResolvedValue({
+          getTracks: () => [{ stop: stopTrackSpy }],
+        }),
+      },
+    });
+
+    render(<App />);
+    await waitFor(() => expect(screen.getByText(/AQI 348/)).toBeInTheDocument());
+
+    const langSelect = screen.getByLabelText(/Language/i);
+    for (const [code, nativeName] of [
+      ["hi", "हिन्दी"],
+      ["ta", "தமிழ்"],
+      ["te", "తెలుగు"],
+      ["mr", "मराठी"],
+      ["ml", "മലയാളം"],
+      ["ta", "தமிழ்"],
+    ]) {
+      fireEvent.change(langSelect, { target: { value: code } });
+      const askBtn = screen.getByRole("button", { name: /Vayu/i });
+      if (askBtn.getAttribute("aria-expanded") !== "true") {
+        fireEvent.click(askBtn);
+      }
+      const micBtn = screen.getByRole("button", { name: new RegExp(nativeName) });
+      expect(micBtn).toHaveAttribute("aria-pressed", "false");
+    }
+
+    // Trigger Tamil mic: Web Speech fails -> falls back to MediaRecorder -> transcribes cleanly
+    const tamilMic = screen.getByRole("button", { name: /தமிழ்/ });
+    fireEvent.click(tamilMic);
+    expect(tamilMic).toHaveAttribute("aria-pressed", "true");
+    triggerSpeechError({ error: "language-not-supported" });
+
+    await waitFor(() => expect(mediaRecorderInst?.state).toBe("recording"));
+    fireEvent.click(screen.getByRole("button", { name: /தமிழ்/ }));
+    await waitFor(() =>
+      expect(
+        (screen.getByRole("textbox", { name: /Vayu/i }) as HTMLInputElement).value
+      ).toContain("விளையாடலாமா")
+    );
+    expect(stopTrackSpy).toHaveBeenCalled();
+  });
 });

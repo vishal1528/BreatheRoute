@@ -2285,34 +2285,51 @@ class GeminiLLMClient:
         language_hint: str,
     ) -> tuple[str, str, str]:
         """Transcribe voice audio in any supported language using Gemini multimodal input."""
+        clean_mime = mime_type.split(";", 1)[0].strip().lower() or "audio/webm"
         prompt = (
-            "Transcribe this spoken air-quality question accurately. Return JSON with fields "
+            "Transcribe this spoken air-quality question accurately in its natural script "
+            "(English, Devanagari for Hindi/Marathi, Tamil, Telugu, or Malayalam; do not "
+            "transliterate Indic speech into Latin letters). Return JSON with fields "
             "'transcript' and 'detected_language' ('en', 'hi', 'ta', 'te', 'mr', or 'ml'). "
             f"Language hint: {language_hint}."
         )
-        part = types.Part.from_bytes(data=audio_bytes, mime_type=mime_type)
+        part = types.Part.from_bytes(data=audio_bytes, mime_type=clean_mime)
         audio_content = types.Content(
             role="user",
             parts=[types.Part.from_text(text=prompt), part],
         )
-        response = await asyncio.wait_for(
-            self._client.aio.models.generate_content(
-                model=self.settings.gemini_model,
-                contents=audio_content,
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    max_output_tokens=256,
-                    safety_settings=self._safety_settings(),
-                ),
-            ),
-            timeout=self.settings.llm_timeout_seconds,
-        )
-        data = json.loads(response.text or "{}")
-        return (
-            str(data.get("transcript") or "")[:500],
-            str(data.get("detected_language") or language_hint)[:16],
-            "gemini",
-        )
+        last_err: Exception | None = None
+        for idx, model_name in enumerate(self._candidate_models()):
+            try:
+                response = await asyncio.wait_for(
+                    self._client.aio.models.generate_content(
+                        model=model_name,
+                        contents=audio_content,
+                        config=types.GenerateContentConfig(
+                            response_mime_type="application/json",
+                            max_output_tokens=256,
+                            temperature=0.0,
+                            thinking_config=self._thinking_config(),
+                            safety_settings=self._safety_settings(),
+                        ),
+                    ),
+                    timeout=self._attempt_timeout(idx),
+                )
+                data = json.loads(response.text or "{}")
+                return (
+                    str(data.get("transcript") or "")[:500],
+                    str(data.get("detected_language") or language_hint)[:16],
+                    "gemini",
+                )
+            except Exception as exc:
+                last_err = exc
+                log_event(
+                    logger,
+                    "voice_transcribe_retry",
+                    model=model_name,
+                    **sanitize_error_details(exc),
+                )
+        raise last_err or RuntimeError("All Gemini voice transcription attempts failed")
 
     async def synthesize_speech(
         self,

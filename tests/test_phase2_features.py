@@ -79,6 +79,19 @@ async def test_phase2_voice_and_shareable_card_generation() -> None:
         assert stt_resp.json()["detected_language"] == "hi"
         assert len(stt_resp.json()["transcript"]) > 5
 
+        for mime_hdr, fname in (
+            ("audio/webm;codecs=opus", "voice.webm"),
+            ("audio/ogg;codecs=opus", "voice.ogg"),
+            ("audio/mp4;codecs=mp4a.40.2", "voice.mp4"),
+        ):
+            codec_resp = await client.post(
+                "/api/v1/voice/transcribe",
+                files={"file": (fname, b"dummy-audio-stream", mime_hdr)},
+                data={"language_hint": "ml"},
+            )
+            assert codec_resp.status_code == 200
+            assert codec_resp.json()["detected_language"] == "ml"
+
         bad_audio = await client.post(
             "/api/v1/voice/transcribe",
             files={"file": ("bad.txt", b"hello", "text/plain")},

@@ -1,5 +1,5 @@
 import { type Dispatch, type SetStateAction, useEffect, useRef, useState } from "react";
-import type { TranslationDict } from "../i18n";
+import { SUPPORTED_LANGUAGES, type TranslationDict } from "../i18n";
 import { localizeApiError, streamChatQuestion } from "../services/api";
 import {
   isSpeechRecognitionSupported,
@@ -88,11 +88,21 @@ export function ChatAssistant({
   const inputRef = useRef<HTMLInputElement | null>(null);
   const wasOpenRef = useRef<boolean>(false);
 
-  // Stop speech when language changes while preserving conversation history
+  // Stop speech and active mic capture when language changes while preserving chat history
   useEffect(() => {
     setVoiceMessage(null);
+    recognitionStopRef.current?.();
+    recognitionStopRef.current = null;
+    setListening(false);
     return onSpeechStopped(() => setSpeakingMsgId(null));
   }, [profile.language]);
+
+  useEffect(() => {
+    return () => {
+      recognitionStopRef.current?.();
+      recognitionStopRef.current = null;
+    };
+  }, []);
 
   // Focus panel input on open, return focus to Ask Vayu trigger on close, handle Escape & Tab trap
   useEffect(() => {
@@ -230,53 +240,96 @@ export function ChatAssistant({
     onMessagesChange([]);
   };
 
+  const startMediaRecorderVoice = () => {
+    if (
+      typeof navigator === "undefined" ||
+      !navigator.mediaDevices?.getUserMedia ||
+      typeof MediaRecorder === "undefined"
+    ) {
+      setListening(false);
+      setVoiceMessage(t.voice.ttsUnavailable);
+      return;
+    }
+    const captureLang = profile.language;
+    setListening(true);
+    void navigator.mediaDevices
+      .getUserMedia({ audio: true })
+      .then((stream) => {
+        const preferredMime =
+          typeof MediaRecorder.isTypeSupported === "function"
+            ? ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"].find((m) =>
+                MediaRecorder.isTypeSupported(m)
+              )
+            : undefined;
+        const recorder = preferredMime
+          ? new MediaRecorder(stream, { mimeType: preferredMime })
+          : new MediaRecorder(stream);
+        const chunks: BlobPart[] = [];
+        recorder.ondataavailable = (ev) => {
+          if (ev.data.size > 0) chunks.push(ev.data);
+        };
+        recorder.onstop = () => {
+          stream.getTracks().forEach((tr) => tr.stop());
+          const mimeType = recorder.mimeType || preferredMime || "audio/webm";
+          const blob = new Blob(chunks, { type: mimeType });
+          void transcribeUploadedOrRecordedBlob(blob, captureLang)
+            .then((text) => {
+              if (text) setQuestion(text);
+            })
+            .catch(() => setVoiceMessage(t.voice.ttsUnavailable))
+            .finally(() => setListening(false));
+        };
+        recorder.start();
+        recognitionStopRef.current = () => {
+          if (recorder.state !== "inactive") recorder.stop();
+        };
+      })
+      .catch(() => {
+        setListening(false);
+        setVoiceMessage(t.voice.ttsUnavailable);
+      });
+  };
+
   const handleVoice = () => {
     if (listening) {
       recognitionStopRef.current?.();
+      recognitionStopRef.current = null;
       setListening(false);
       return;
     }
     setVoiceMessage(null);
     if (isSpeechRecognitionSupported()) {
       setListening(true);
+      let fellBackToRecorder = false;
       recognitionStopRef.current = startVoiceRecognition(
         profile.language,
         (transcript) => setQuestion(transcript),
-        () => setListening(false)
+        () => {
+          if (!fellBackToRecorder) {
+            setListening(false);
+          }
+        },
+        (errorCode) => {
+          if (
+            (errorCode === "language-not-supported" ||
+              errorCode === "service-not-allowed" ||
+              errorCode === "network" ||
+              errorCode === "start-failed") &&
+            typeof navigator !== "undefined" &&
+            Boolean(navigator.mediaDevices?.getUserMedia) &&
+            typeof MediaRecorder !== "undefined"
+          ) {
+            fellBackToRecorder = true;
+            startMediaRecorderVoice();
+          } else if (errorCode !== "aborted" && errorCode !== "no-speech") {
+            setVoiceMessage(t.voice.ttsUnavailable);
+          }
+        }
       );
       return;
     }
 
-    if (typeof navigator !== "undefined" && navigator.mediaDevices?.getUserMedia) {
-      setListening(true);
-      void navigator.mediaDevices
-        .getUserMedia({ audio: true })
-        .then((stream) => {
-          const recorder = new MediaRecorder(stream);
-          const chunks: BlobPart[] = [];
-          recorder.ondataavailable = (ev) => {
-            if (ev.data.size > 0) chunks.push(ev.data);
-          };
-          recorder.onstop = () => {
-            stream.getTracks().forEach((tr) => tr.stop());
-            const blob = new Blob(chunks, { type: "audio/webm" });
-            void transcribeUploadedOrRecordedBlob(blob, profile.language)
-              .then((text) => {
-                if (text) setQuestion(text);
-              })
-              .catch(() => setVoiceMessage(t.voice.ttsUnavailable))
-              .finally(() => setListening(false));
-          };
-          recorder.start();
-          recognitionStopRef.current = () => {
-            if (recorder.state !== "inactive") recorder.stop();
-          };
-        })
-        .catch(() => {
-          setListening(false);
-          setVoiceMessage(t.voice.ttsUnavailable);
-        });
-    }
+    startMediaRecorderVoice();
   };
 
   const handleReadReply = async (msg: ChatMessage) => {
@@ -302,6 +355,9 @@ export function ChatAssistant({
 
   const suggestions = getStepSuggestedQuestions(currentStep, t);
   const stepLabel = t.vayu.stepNames[currentStep];
+  const currentLanguageLabel =
+    SUPPORTED_LANGUAGES.find((item) => item.code === profile.language)?.nativeLabel ??
+    profile.language;
 
   return (
     <>
@@ -506,6 +562,9 @@ export function ChatAssistant({
                 <button
                   type="button"
                   className="btn btn-secondary"
+                  aria-pressed={listening}
+                  aria-label={`${listening ? t.chat.listening : t.chat.voiceBtn} (${currentLanguageLabel})`}
+                  title={`${t.chat.voiceBtn} (${currentLanguageLabel})`}
                   onClick={handleVoice}
                   disabled={streaming}
                 >

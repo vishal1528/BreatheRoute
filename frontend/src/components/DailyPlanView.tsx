@@ -20,12 +20,18 @@ export function DailyPlanView({
   onRetryAqi,
 }: DailyPlanViewProps) {
   const [speaking, setSpeaking] = useState(false);
+  const [loadingSpeech, setLoadingSpeech] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
 
   useEffect(() => {
     setVoiceError(null);
-    return onSpeechStopped(() => setSpeaking(false));
-  }, [language]);
+    setSpeaking(false);
+    setLoadingSpeech(false);
+    return onSpeechStopped(() => {
+      setSpeaking(false);
+      setLoadingSpeech(false);
+    });
+  }, [language, plan.headline, plan.aqi_data.location_name]);
 
   const tierLabel = (tier: CostTier) => {
     if (tier === "free") return t.plan.tierFree;
@@ -34,27 +40,20 @@ export function DailyPlanView({
   };
 
   const handleToggleSpeech = async () => {
-    if (speaking) {
+    if (speaking || loadingSpeech) {
       stopAllSpeech();
       setSpeaking(false);
+      setLoadingSpeech(false);
       return;
     }
     setVoiceError(null);
+    setLoadingSpeech(true);
+    // Keep spoken text concise and strictly in the active language (skip English impact footnotes).
     const text = [
       plan.headline,
       plan.vulnerable_alert || "",
-      ...plan.routine.map(
-        (r) =>
-          `${r.time_window}. ${r.title}. ${r.guidance}${
-            r.impact?.summary_line ? ` ${r.impact.summary_line}` : ""
-          }`
-      ),
-      ...plan.indoor_hacks
-        .slice(0, 3)
-        .map(
-          (h) =>
-            `${h.title}. ${h.steps}${h.impact?.summary_line ? ` ${h.impact.summary_line}` : ""}`
-        ),
+      ...plan.routine.map((r) => `${r.time_window}. ${r.title}. ${r.guidance}`),
+      ...plan.indoor_hacks.slice(0, 3).map((h) => `${h.title}. ${h.steps}`),
     ]
       .filter(Boolean)
       .join(" ");
@@ -63,9 +62,16 @@ export function DailyPlanView({
       text,
       language,
       unavailableMessage: t.voice.voiceUnavailable,
-      onStart: () => setSpeaking(true),
-      onEnd: () => setSpeaking(false),
+      onStart: () => {
+        setLoadingSpeech(false);
+        setSpeaking(true);
+      },
+      onEnd: () => {
+        setLoadingSpeech(false);
+        setSpeaking(false);
+      },
       onUnavailable: (msg) => {
+        setLoadingSpeech(false);
         setSpeaking(false);
         setVoiceError(msg);
       },
@@ -97,9 +103,11 @@ export function DailyPlanView({
             <button
               type="button"
               className="btn btn-secondary"
+              aria-busy={loadingSpeech}
+              aria-pressed={speaking}
               onClick={() => void handleToggleSpeech()}
             >
-              {speaking ? t.plan.stopReadBtn : t.plan.readAloudBtn}
+              {speaking ? t.plan.stopReadBtn : loadingSpeech ? "..." : t.plan.readAloudBtn}
             </button>
             <button type="button" className="btn btn-primary" onClick={onOpenShare}>
               {t.plan.shareBtn}

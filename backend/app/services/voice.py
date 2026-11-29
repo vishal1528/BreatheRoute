@@ -18,7 +18,18 @@ from app.models.voice import MAX_SPEAK_TEXT_CHARS, SpeakResponse, TranscribeResp
 logger = get_logger("services.voice")
 
 ALLOWED_AUDIO_MIME_TYPES = frozenset(
-    {"audio/webm", "audio/wav", "audio/x-wav", "audio/mpeg", "audio/mp3", "audio/ogg", "audio/mp4"}
+    {
+        "audio/webm",
+        "audio/wav",
+        "audio/x-wav",
+        "audio/mpeg",
+        "audio/mp3",
+        "audio/ogg",
+        "audio/mp4",
+        "audio/x-m4a",
+        "audio/aac",
+        "audio/flac",
+    }
 )
 
 _GTTS_LANG_BY_LANGUAGE: dict[Language, str] = {
@@ -60,23 +71,27 @@ class VoiceService:
         language_hint: str = "en",
     ) -> TranscribeResponse:
         """Validate audio upload and transcribe speech in the selected language."""
-        if declared_mime and declared_mime.lower() not in ALLOWED_AUDIO_MIME_TYPES:
-            raise InvalidAudioError("Unsupported audio format. Upload WAV, MP3, WebM, or OGG.")
+        base_mime = (declared_mime or "audio/webm").split(";", 1)[0].strip().lower()
+        if declared_mime and base_mime not in ALLOWED_AUDIO_MIME_TYPES:
+            raise InvalidAudioError("Unsupported audio format. Upload WAV, MP3, WebM, OGG, or M4A.")
         if not audio_bytes:
             raise InvalidAudioError("Empty audio upload.")
         if len(audio_bytes) > self.settings.max_upload_bytes:
             raise InvalidAudioError("Audio exceeds maximum upload size.")
 
-        mime = (declared_mime or "audio/webm").lower()
+        mime = base_mime or "audio/webm"
         try:
             transcript, detected_lang, mode = await self.llm_client.transcribe_audio(
                 audio_bytes=audio_bytes,
                 mime_type=mime,
                 language_hint=language_hint,
             )
+            normalized_lang = detected_lang.strip().lower()[:16]
+            if normalized_lang not in {lang.value for lang in Language}:
+                normalized_lang = language_hint.strip().lower()[:16] or Language.EN.value
             return TranscribeResponse(
                 transcript=sanitize_user_text(transcript, max_length=500),
-                detected_language=detected_lang[:16],
+                detected_language=normalized_lang,
                 generation_mode=mode,
             )
         except Exception as exc:

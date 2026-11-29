@@ -45,12 +45,27 @@ async function fetchJsonWithTimeout<T>(
   timeoutMs = 28000
 ): Promise<T> {
   const controller = new AbortController();
+  let abortedByCaller = false;
+  const externalSignal = options.signal;
+  const onExternalAbort = () => {
+    abortedByCaller = true;
+    controller.abort();
+  };
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      throw new DOMException("Aborted", "AbortError");
+    }
+    externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+  }
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
     let res: Response;
     try {
       res = await fetch(url, { ...options, signal: controller.signal });
     } catch (err) {
+      if (abortedByCaller) {
+        throw new DOMException("Aborted", "AbortError");
+      }
       if (err instanceof DOMException && err.name === "AbortError") {
         throw new ApiRequestError("Request timed out", "timeout");
       }
@@ -67,6 +82,7 @@ async function fetchJsonWithTimeout<T>(
     return (await res.json()) as T;
   } finally {
     window.clearTimeout(timer);
+    externalSignal?.removeEventListener("abort", onExternalAbort);
   }
 }
 
@@ -210,12 +226,14 @@ export async function generatePlanCard(payload: {
 
 export async function requestSpeechAudio(
   text: string,
-  language: Language
+  language: Language,
+  signal?: AbortSignal
 ): Promise<SpeakResponse> {
   return fetchJsonWithTimeout<SpeakResponse>("/api/v1/voice/speak", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ text, language }),
+    ...(signal ? { signal } : {}),
   });
 }
 
@@ -224,7 +242,15 @@ export async function transcribeAudioFile(
   language: Language
 ): Promise<TranscribeResponse> {
   const form = new FormData();
-  form.append("file", file, "voice.webm");
+  const baseMime = (file.type || "audio/webm").split(";")[0].trim().toLowerCase();
+  const ext = baseMime.includes("mp4")
+    ? "mp4"
+    : baseMime.includes("ogg")
+      ? "ogg"
+      : baseMime.includes("wav")
+        ? "wav"
+        : "webm";
+  form.append("file", file, `voice.${ext}`);
   form.append("language_hint", language);
   return fetchJsonWithTimeout<TranscribeResponse>("/api/v1/voice/transcribe", {
     method: "POST",
