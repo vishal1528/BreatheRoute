@@ -42,7 +42,23 @@ _PIN_PREFIX_RESOLUTION: tuple[tuple[str, tuple[str | None, str]], ...] = (
     ("302", (None, "Jaipur")),
     ("380", (None, "Ahmedabad")),
     ("160", (None, "Chandigarh")),
+    ("670", (None, "Kannur")),
+    ("671", (None, "Kasaragod")),
+    ("673", (None, "Kozhikode")),
+    ("676", (None, "Malappuram")),
+    ("678", (None, "Palakkad")),
+    ("680", (None, "Thrissur")),
     ("682", (None, "Kochi")),
+    ("683", (None, "Kochi")),
+    ("685", (None, "Idukki")),
+    ("686", (None, "Kottayam")),
+    ("688", (None, "Alappuzha")),
+    ("689", (None, "Pathanamthitta")),
+    ("691", (None, "Kollam")),
+    ("695", (None, "Thiruvananthapuram")),
+    ("67", (None, "Kozhikode")),
+    ("68", (None, "Kochi")),
+    ("69", (None, "Thiruvananthapuram")),
     ("793", (None, "Shillong")),
 )
 
@@ -53,6 +69,13 @@ _CITY_NAME_ALIASES: dict[str, str] = {
     "bangalore": "bengaluru",
     "bombay": "mumbai",
     "calcutta": "kolkata",
+    "cochin": "kochi",
+    "trivandrum": "thiruvananthapuram",
+    "calicut": "kozhikode",
+    "കേരളം": "kerala",
+    "കൊച്ചി": "kochi",
+    "केरल": "kerala",
+    "कोच्चि": "kochi",
 }
 
 _PROVIDER_QUERY_ALIASES: dict[str, str] = {
@@ -63,6 +86,87 @@ _PROVIDER_QUERY_ALIASES: dict[str, str] = {
     "bangalore": "bengaluru",
     "bombay": "mumbai",
     "calcutta": "kolkata",
+    "cochin": "kochi",
+    "trivandrum": "thiruvananthapuram",
+    "calicut": "kozhikode",
+    "കേരളം": "kerala",
+    "കൊച്ചി": "kochi",
+    "केरल": "kerala",
+    "कोच्चि": "kochi",
+}
+
+_INDIA_LAT_MIN = 6.0
+_INDIA_LAT_MAX = 37.5
+_INDIA_LON_MIN = 68.0
+_INDIA_LON_MAX = 97.6
+
+_FOREIGN_PLACE_MARKERS: tuple[str, ...] = (
+    "japan",
+    "prefecture",
+    "united states",
+    "usa",
+    "oregon",
+    "massachusetts",
+    "china",
+    "beijing",
+    "shanghai",
+    "korea",
+    "pakistan",
+    "sindh",
+    "lahore",
+    "karachi",
+    "bangladesh",
+    "dhaka",
+    "united kingdom",
+    "israel",
+    "jerusalem",
+)
+
+_INDIAN_CITY_COORDS: dict[str, tuple[float, float]] = {
+    "delhi": (28.61, 77.21),
+    "delhi-ncr": (28.61, 77.21),
+    "new delhi": (28.61, 77.21),
+    "gurugram": (28.46, 77.03),
+    "gurgaon": (28.46, 77.03),
+    "noida": (28.54, 77.39),
+    "ghaziabad": (28.67, 77.45),
+    "faridabad": (28.41, 77.32),
+    "mumbai": (19.08, 72.88),
+    "bengaluru": (12.97, 77.59),
+    "bangalore": (12.97, 77.59),
+    "kolkata": (22.57, 88.36),
+    "lucknow": (26.85, 80.95),
+    "chennai": (13.08, 80.27),
+    "hyderabad": (17.39, 78.49),
+    "pune": (18.52, 73.86),
+    "jaipur": (26.91, 75.79),
+    "ahmedabad": (23.02, 72.57),
+    "chandigarh": (30.73, 76.78),
+    "kochi": (9.98, 76.28),
+    "cochin": (9.98, 76.28),
+    "ernakulam": (9.98, 76.28),
+    "kerala": (10.52, 76.21),
+    "thiruvananthapuram": (8.52, 76.94),
+    "trivandrum": (8.52, 76.94),
+    "kozhikode": (11.25, 75.78),
+    "calicut": (11.25, 75.78),
+    "thrissur": (10.52, 76.21),
+    "kannur": (11.87, 75.37),
+    "kollam": (8.89, 76.61),
+    "kottayam": (9.59, 76.52),
+    "alappuzha": (9.49, 76.34),
+    "palakkad": (10.79, 76.65),
+    "idukki": (9.85, 76.97),
+    "wayanad": (11.69, 76.13),
+    "malappuram": (11.05, 76.07),
+    "kasaragod": (12.50, 74.99),
+    "pathanamthitta": (9.26, 76.79),
+    "salem": (11.66, 78.15),
+    "shillong": (25.58, 91.89),
+}
+
+_INDIA_SCOPED_QUERIES: frozenset[str] = frozenset(_INDIAN_CITY_COORDS.keys()) | {
+    city.lower() for _, (_, city) in _PIN_PREFIX_RESOLUTION
 }
 
 _CPCB_BANDS: tuple[tuple[int, AQIBand, str, str, str], ...] = (
@@ -362,6 +466,8 @@ class AQIService:
         resolved_pin: str | None,
         grid_lat: float | None,
         grid_lon: float | None,
+        require_india: bool = False,
+        nearby_for: str | None = None,
     ) -> AQIData | None:
         """Fetch and normalize a single WAQI feed URL."""
         payload = await self._request_json(endpoint, params={"token": token})
@@ -379,9 +485,24 @@ class AQIService:
         pm25 = _extract_nested_float(iaqi, "pm25", "v")
         pm10 = _extract_nested_float(iaqi, "pm10", "v")
         city_info = data.get("city", {}) if isinstance(data.get("city"), dict) else {}
-        city_name = str(city_info.get("name") or fallback_name or "Current Area")
-        if resolved_pin and resolved_pin not in city_name:
-            city_name = f"{city_name} (PIN {resolved_pin})"
+        raw_city_name = str(city_info.get("name") or fallback_name or "Current Area")
+        city_geo = city_info.get("geo")
+        if require_india and _is_non_india_station(raw_city_name, city_geo):
+            return None
+
+        station_lat, station_lon = _parse_waqi_geo(city_geo)
+        resolved_lat = grid_lat if grid_lat is not None else station_lat
+        resolved_lon = grid_lon if grid_lon is not None else station_lon
+        if resolved_lat is not None and resolved_lon is not None:
+            resolved_lat, resolved_lon = round_coordinates(
+                resolved_lat, resolved_lon, self.settings.location_grid_decimals
+            )
+
+        city_name = _format_waqi_station_name(
+            raw_city_name,
+            resolved_pin=resolved_pin,
+            nearby_for=nearby_for,
+        )
         dominant = str(data.get("dominentpol") or "PM2.5").upper()
         observed = str((data.get("time") or {}).get("iso") or datetime.now(tz=UTC).isoformat())
 
@@ -394,9 +515,87 @@ class AQIService:
             dominant_pollutant=dominant,
             observed_at=observed,
             is_fallback=False,
-            grid_lat=grid_lat,
-            grid_lon=grid_lon,
+            grid_lat=resolved_lat,
+            grid_lon=resolved_lon,
         )
+
+    async def _search_waqi_keyword(
+        self,
+        *,
+        keyword: str,
+        token: str,
+        fallback_query: str,
+        resolved_pin: str | None,
+        require_india: bool,
+        must_match_query: bool = False,
+        nearby_for: str | None = None,
+    ) -> AQIData | None:
+        """Query WAQI search API and prefer Indian stations over foreign collisions."""
+        search_payload = await self._request_json(
+            "https://api.waqi.info/search/",
+            params={"keyword": keyword, "token": token},
+        )
+        if search_payload.get("status") != "ok":
+            return None
+        matches = search_payload.get("data")
+        if not isinstance(matches, list):
+            return None
+
+        passes = (False,) if require_india else (False, True)
+        query_lower = fallback_query.strip().lower()
+        for allow_foreign in passes:
+            for item in matches:
+                if not isinstance(item, dict):
+                    continue
+                parsed_aqi = _parse_waqi_aqi(item.get("aqi"))
+                if parsed_aqi is None:
+                    continue
+                uid = item.get("uid")
+                raw_station = item.get("station")
+                station_info: dict[str, Any] = raw_station if isinstance(raw_station, dict) else {}
+                station_name = str(station_info.get("name") or fallback_query)
+                station_geo = station_info.get("geo")
+                if not allow_foreign and _is_non_india_station(station_name, station_geo):
+                    continue
+                if must_match_query and not re.search(
+                    rf"\b{re.escape(query_lower)}\b", station_name.lower()
+                ):
+                    continue
+
+                if uid is not None:
+                    try:
+                        uid_result = await self._fetch_waqi_feed_payload(
+                            f"https://api.waqi.info/feed/@{uid}/",
+                            token=token,
+                            fallback_name=station_name,
+                            resolved_pin=resolved_pin,
+                            grid_lat=None,
+                            grid_lon=None,
+                            require_india=require_india or not allow_foreign,
+                            nearby_for=nearby_for,
+                        )
+                        if uid_result is not None:
+                            return uid_result
+                        continue
+                    except Exception as exc:
+                        log_event(logger, "aqi_uid_enrich_failed", error=type(exc).__name__)
+
+                formatted_name = _format_waqi_station_name(
+                    station_name,
+                    resolved_pin=resolved_pin,
+                    nearby_for=nearby_for,
+                )
+                raw_time = item.get("time")
+                time_info: dict[str, Any] = raw_time if isinstance(raw_time, dict) else {}
+                observed = str(time_info.get("stime") or datetime.now(tz=UTC).isoformat())
+                return self._build_aqi_data(
+                    location_name=formatted_name,
+                    aqi=parsed_aqi,
+                    source=AQIProviderSource.WAQI,
+                    observed_at=observed,
+                    is_fallback=False,
+                )
+        return None
 
     async def _fetch_waqi(
         self,
@@ -405,8 +604,9 @@ class AQIService:
         grid_lat: float | None,
         grid_lon: float | None,
         resolved_pin: str | None = None,
+        require_india: bool = False,
     ) -> AQIData | None:
-        """Query WAQI feed by geo/city, falling back to WAQI keyword search."""
+        """Query WAQI feed by geo/city, falling back to India-scoped search & city coords."""
         token = (
             self.settings.waqi_api_key.get_secret_value().strip()
             if self.settings.waqi_api_key
@@ -433,57 +633,49 @@ class AQIService:
             resolved_pin=resolved_pin,
             grid_lat=None,
             grid_lon=None,
+            require_india=require_india,
         )
         if direct is not None:
             return direct
 
-        # Fallback: WAQI keyword search (for resolved PIN cities or multi-station areas)
-        search_payload = await self._request_json(
-            "https://api.waqi.info/search/",
-            params={"keyword": safe_query, "token": token},
+        # Fallback: WAQI keyword search (prefer Indian stations; reject foreign collisions)
+        matched = await self._search_waqi_keyword(
+            keyword=safe_query,
+            token=token,
+            fallback_query=safe_query,
+            resolved_pin=resolved_pin,
+            require_india=require_india,
+            nearby_for=safe_query if safe_query.lower() == "kerala" else None,
         )
-        if search_payload.get("status") != "ok":
-            return None
-        matches = search_payload.get("data")
-        if not isinstance(matches, list):
-            return None
+        if matched is not None:
+            return matched
 
-        for item in matches:
-            if not isinstance(item, dict):
-                continue
-            parsed_aqi = _parse_waqi_aqi(item.get("aqi"))
-            if parsed_aqi is None:
-                continue
-            uid = item.get("uid")
-            raw_station = item.get("station")
-            station_info: dict[str, Any] = raw_station if isinstance(raw_station, dict) else {}
-            station_name = str(station_info.get("name") or safe_query)
-            if uid is not None:
-                try:
-                    uid_result = await self._fetch_waqi_feed_payload(
-                        f"https://api.waqi.info/feed/@{uid}/",
-                        token=token,
-                        fallback_name=station_name,
-                        resolved_pin=resolved_pin,
-                        grid_lat=None,
-                        grid_lon=None,
-                    )
-                    if uid_result is not None:
-                        return uid_result
-                except Exception as exc:
-                    log_event(logger, "aqi_uid_enrich_failed", error=type(exc).__name__)
-            if resolved_pin and resolved_pin not in station_name:
-                station_name = f"{station_name} (PIN {resolved_pin})"
-            raw_time = item.get("time")
-            time_info: dict[str, Any] = raw_time if isinstance(raw_time, dict) else {}
-            observed = str(time_info.get("stime") or datetime.now(tz=UTC).isoformat())
-            return self._build_aqi_data(
-                location_name=station_name,
-                aqi=parsed_aqi,
-                source=AQIProviderSource.WAQI,
-                observed_at=observed,
-                is_fallback=False,
+        if require_india:
+            india_search = await self._search_waqi_keyword(
+                keyword=f"{safe_query} India",
+                token=token,
+                fallback_query=safe_query,
+                resolved_pin=resolved_pin,
+                require_india=True,
+                must_match_query=True,
+                nearby_for=safe_query if safe_query.lower() == "kerala" else None,
             )
+            if india_search is not None:
+                return india_search
+
+            coords = _INDIAN_CITY_COORDS.get(safe_query.lower())
+            if coords is not None:
+                city_lat, city_lon = coords
+                return await self._fetch_waqi_feed_payload(
+                    f"https://api.waqi.info/feed/geo:{city_lat};{city_lon}/",
+                    token=token,
+                    fallback_name=safe_query,
+                    resolved_pin=resolved_pin,
+                    grid_lat=city_lat,
+                    grid_lon=city_lon,
+                    require_india=True,
+                    nearby_for=safe_query,
+                )
         return None
 
     async def _fetch_openaq(
@@ -513,10 +705,13 @@ class AQIService:
                 matched = self._find_demo_entry_for_query(query)
                 if matched:
                     entry = matched[1]
-            if entry is None:
+            if entry is not None:
+                grid_lat = float(entry["grid_lat"])
+                grid_lon = float(entry["grid_lon"])
+            elif query and query.lower() in _INDIAN_CITY_COORDS:
+                grid_lat, grid_lon = _INDIAN_CITY_COORDS[query.lower()]
+            else:
                 return None
-            grid_lat = float(entry["grid_lat"])
-            grid_lon = float(entry["grid_lon"])
 
         loc_payload = await self._request_json(
             "https://api.openaq.org/v3/locations",
@@ -679,12 +874,16 @@ class AQIService:
                 )
 
         # 1. Primary provider: WAQI
+        require_india = bool(pin_match) or bool(
+            provider_query and provider_query.lower() in _INDIA_SCOPED_QUERIES
+        )
         try:
             waqi_data = await self._fetch_waqi(
                 query=provider_query,
                 grid_lat=grid_lat,
                 grid_lon=grid_lon,
                 resolved_pin=resolved_pin,
+                require_india=require_india,
             )
             if waqi_data is not None:
                 self._cache.set(cache_key, waqi_data)
@@ -789,6 +988,52 @@ def _parse_waqi_aqi(value: Any) -> int | None:
     if isinstance(value, str) and value.strip().isdigit():
         return int(value.strip())
     return None
+
+
+def _parse_waqi_geo(geo: Any) -> tuple[float | None, float | None]:
+    """Safely extract numeric (lat, lon) coordinates from a WAQI geo list."""
+    if (
+        isinstance(geo, (list, tuple))
+        and len(geo) == 2
+        and isinstance(geo[0], (int, float))
+        and isinstance(geo[1], (int, float))
+        and not isinstance(geo[0], bool)
+        and not isinstance(geo[1], bool)
+    ):
+        return float(geo[0]), float(geo[1])
+    return None, None
+
+
+def _is_non_india_station(name: str, geo: Any = None) -> bool:
+    """Return True when a station sits outside India bounds or carries foreign labels."""
+    lat, lon = _parse_waqi_geo(geo)
+    if lat is not None and lon is not None:
+        return not (
+            _INDIA_LAT_MIN <= lat <= _INDIA_LAT_MAX and _INDIA_LON_MIN <= lon <= _INDIA_LON_MAX
+        )
+    lower = name.lower()
+    if re.search(r"\bindia\b", lower):
+        return False
+    return any(
+        re.search(rf"(?:^|[,\s]){re.escape(marker)}(?:$|[,\s])", lower)
+        for marker in _FOREIGN_PLACE_MARKERS
+    )
+
+
+def _format_waqi_station_name(
+    raw_name: str,
+    *,
+    resolved_pin: str | None = None,
+    nearby_for: str | None = None,
+) -> str:
+    """Format a WAQI station name with optional nearby-city and Indian PIN context."""
+    name = raw_name.strip() or "Current Area"
+    if nearby_for and nearby_for.lower() not in name.lower():
+        display_nearby = nearby_for.title() if nearby_for.islower() else nearby_for
+        name = f"{name} (near {display_nearby})"
+    if resolved_pin and resolved_pin not in name:
+        name = f"{name} (PIN {resolved_pin})"
+    return name
 
 
 def _extract_nested_float(mapping: dict[str, Any], key: str, subkey: str) -> float | None:

@@ -43,9 +43,30 @@ const PIN_PREFIX_CITY_TOKENS: ReadonlyArray<[string, string[]]> = [
   ["302", ["jaipur"]],
   ["380", ["ahmedabad"]],
   ["160", ["chandigarh"]],
-  ["682", ["kochi"]],
+  ["670", ["kannur", "kerala"]],
+  ["671", ["kasaragod", "kerala"]],
+  ["673", ["kozhikode", "calicut", "kerala"]],
+  ["676", ["malappuram", "kerala"]],
+  ["678", ["palakkad", "kerala"]],
+  ["680", ["thrissur", "kerala"]],
+  ["682", ["kochi", "cochin", "ernakulam", "kerala"]],
+  ["683", ["kochi", "cochin", "ernakulam", "kerala"]],
+  ["685", ["idukki", "kerala"]],
+  ["686", ["kottayam", "kerala"]],
+  ["688", ["alappuzha", "kerala"]],
+  ["689", ["pathanamthitta", "kerala"]],
+  ["691", ["kollam", "kerala"]],
+  ["695", ["thiruvananthapuram", "trivandrum", "kerala"]],
+  ["67", ["kozhikode", "kerala"]],
+  ["68", ["kochi", "kerala"]],
+  ["69", ["thiruvananthapuram", "kerala"]],
   ["793", ["shillong"]],
 ];
+
+const INDIA_SCOPED_COLLISION_RE =
+  /^(?:kochi|cochin|ernakulam|kerala|thiruvananthapuram|trivandrum|kozhikode|calicut|thrissur|kannur|kollam|salem|hyderabad|\d{6})$/i;
+const FOREIGN_COLLISION_NAME_RE =
+  /\b(?:japan|prefecture|oregon|massachusetts|united states|usa|israel|jerusalem|pakistan|sindh)\b/i;
 
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -89,6 +110,23 @@ function expandLocationTokens(rawQuery: string): string[] {
       gurugram: ["gurugram", "gurgaon"],
       bangalore: ["bengaluru", "bangalore"],
       bengaluru: ["bengaluru", "bangalore"],
+      cochin: ["kochi", "cochin"],
+      kochi: ["kochi", "cochin"],
+      "കൊച്ചി": ["kochi", "cochin"],
+      "कोच्चि": ["kochi", "cochin"],
+      kerala: [
+        "kerala",
+        "kannur",
+        "kochi",
+        "thrissur",
+        "thiruvananthapuram",
+        "kozhikode",
+        "kollam",
+      ],
+      "കേരളം": ["kerala", "kannur", "kochi", "thrissur", "thiruvananthapuram"],
+      "केरल": ["kerala", "kannur", "kochi", "thrissur", "thiruvananthapuram"],
+      trivandrum: ["thiruvananthapuram", "trivandrum"],
+      calicut: ["kozhikode", "calicut"],
     };
     for (const alias of cityAliases[norm] ?? []) {
       tokens.add(alias);
@@ -108,10 +146,18 @@ export function doesAqiMatchQuery(
   if (!aqi) return false;
   const reqNorm = requestedQuery.trim().toLowerCase().replace(/\s+/g, " ");
   if (!reqNorm) return false;
+  const locLower = aqi.location_name.toLowerCase();
+  const cleanReqPin = stripPinLabel(reqNorm).replace(/[\s-]+/g, "");
+  if (
+    (INDIA_SCOPED_COLLISION_RE.test(reqNorm) || INDIA_SCOPED_COLLISION_RE.test(cleanReqPin)) &&
+    FOREIGN_COLLISION_NAME_RE.test(locLower) &&
+    !/\bindia\b/i.test(locLower)
+  ) {
+    return false;
+  }
   if (savedQuery && savedQuery.trim().toLowerCase().replace(/\s+/g, " ") === reqNorm) {
     return true;
   }
-  const locLower = aqi.location_name.toLowerCase();
   const candidates = expandLocationTokens(reqNorm);
   return candidates.some((tok) => new RegExp(`\\b${escapeRegex(tok)}\\b`, "i").test(locLower));
 }

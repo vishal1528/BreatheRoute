@@ -216,3 +216,128 @@ async def test_delhi_ncr_chip_queries_live_delhi_waqi_before_demo() -> None:
         assert res.aqi == 212
         assert "ITO, Delhi" in res.location_name
         assert any("/feed/delhi/" in u.lower() for u in seen_urls)
+
+
+@pytest.mark.asyncio
+async def test_kerala_pin_and_kochi_reject_japan_and_use_india_station() -> None:
+    """Indian PIN 682001 / Kochi / Kerala must reject Kochi, Japan and resolve in India."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if "/feed/Kochi/" in url:
+            return httpx.Response(
+                200,
+                json={
+                    "status": "ok",
+                    "data": {
+                        "aqi": 7,
+                        "city": {
+                            "name": "Kera, Kochi, Kochi Prefecture, Japan",
+                            "geo": [33.5489, 133.5988],
+                        },
+                        "time": {"iso": "2026-11-29T07:00:00Z"},
+                    },
+                },
+            )
+        if "/search/" in url and "Kochi" in url:
+            return httpx.Response(
+                200,
+                json={
+                    "status": "ok",
+                    "data": [
+                        {
+                            "uid": 1001,
+                            "aqi": "12",
+                            "station": {
+                                "name": "Kera, Kochi, Kochi Prefecture, Japan",
+                                "geo": [33.55, 133.60],
+                            },
+                            "time": {"stime": "2026-11-29T07:00:00Z"},
+                        },
+                        {
+                            "uid": 1002,
+                            "aqi": "-",
+                            "station": {
+                                "name": "Vyttila, Kochi, India",
+                                "geo": [9.969, 76.321],
+                            },
+                        },
+                    ],
+                },
+            )
+        if "/feed/geo:9.98;76.28/" in url:
+            return httpx.Response(
+                200,
+                json={
+                    "status": "ok",
+                    "data": {
+                        "aqi": 91,
+                        "dominentpol": "pm25",
+                        "city": {
+                            "name": "Corporation Ground, Thrissur, India",
+                            "geo": [10.52, 76.21],
+                        },
+                        "iaqi": {"pm25": {"v": 91.0}},
+                        "time": {"iso": "2026-11-29T07:30:00Z"},
+                    },
+                },
+            )
+        if "/feed/Kerala/" in url:
+            return httpx.Response(200, json={"status": "error", "data": "Unknown station"})
+        if "/search/" in url and "Kerala" in url:
+            return httpx.Response(
+                200,
+                json={
+                    "status": "ok",
+                    "data": [
+                        {
+                            "uid": 2001,
+                            "aqi": "113",
+                            "station": {
+                                "name": "Thavakkara, Kannur, Kerala, India",
+                                "geo": [11.875, 75.373],
+                            },
+                            "time": {"stime": "2026-11-29T07:30:00Z"},
+                        }
+                    ],
+                },
+            )
+        if "/feed/@2001/" in url:
+            return httpx.Response(
+                200,
+                json={
+                    "status": "ok",
+                    "data": {
+                        "aqi": 113,
+                        "dominentpol": "pm25",
+                        "city": {
+                            "name": "Thavakkara, Kannur, Kerala, India",
+                            "geo": [11.875, 75.373],
+                        },
+                        "iaqi": {"pm25": {"v": 113.0}},
+                        "time": {"iso": "2026-11-29T07:30:00Z"},
+                    },
+                },
+            )
+        return httpx.Response(200, json={"status": "error", "data": "Unknown station"})
+
+    live_settings = Settings(demo_mode=False, waqi_api_key="fake-key", max_retries=0)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        svc = AQIService(live_settings, http_client=client)
+
+        pin_res = await svc.get_aqi(query="682001", prefer_cache=False)
+        assert "Japan" not in pin_res.location_name
+        assert "India" in pin_res.location_name
+        assert "near Kochi" in pin_res.location_name
+        assert "682001" in pin_res.location_name
+        assert pin_res.aqi == 91
+
+        kochi_res = await svc.get_aqi(query="Kochi", prefer_cache=False)
+        assert "Japan" not in kochi_res.location_name
+        assert "near Kochi" in kochi_res.location_name
+        assert kochi_res.aqi == 91
+
+        kerala_res = await svc.get_aqi(query="Kerala", prefer_cache=False)
+        assert "Japan" not in kerala_res.location_name
+        assert "India" in kerala_res.location_name
+        assert kerala_res.aqi == 113

@@ -8,7 +8,7 @@ import { ChatAssistant } from "../components/ChatAssistant";
 import { DailyPlanView } from "../components/DailyPlanView";
 import { AQISkeletonCard, PlanSkeletonView } from "../components/SkeletonCards";
 import { SUPPORTED_LANGUAGES, getTranslations } from "../i18n";
-import { saveLocation } from "../services/storage";
+import { doesAqiMatchQuery, saveLocation } from "../services/storage";
 import type {
   AQIData,
   DailyPlanResponse,
@@ -352,5 +352,27 @@ describe("BreatheRoute UI Polish Components", () => {
       expect(dict.plan.impactAfterTemplate).toContain("{after}");
       expect(dict.plan.impactAfterTemplate).toContain("{pct}");
     }
+  });
+
+  it("rejects stale foreign Kochi, Japan cache entries and accepts Indian Kerala/near-Kochi matches", () => {
+    const staleJapan: AQIData = {
+      ...BASE_AQI,
+      location_name: "Kera, Kochi, Kochi Prefecture, Japan (PIN 682001)",
+      aqi: 17,
+      band: "good",
+      band_label_en: "Good",
+    };
+    expect(doesAqiMatchQuery(staleJapan, "682001", "682001")).toBe(false);
+    expect(doesAqiMatchQuery(staleJapan, "Kochi", "Kochi")).toBe(false);
+
+    const keralaIndia: AQIData = {
+      ...BASE_AQI,
+      location_name: "Corporation Ground, Thrissur, India (near Kochi) (PIN 682001)",
+      aqi: 91,
+      band: "satisfactory",
+      band_label_en: "Satisfactory",
+    };
+    expect(doesAqiMatchQuery(keralaIndia, "682001")).toBe(true);
+    expect(doesAqiMatchQuery(keralaIndia, "Kochi")).toBe(true);
   });
 });
