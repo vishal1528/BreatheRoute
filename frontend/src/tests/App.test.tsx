@@ -119,7 +119,9 @@ describe("BreatheRoute PWA", () => {
     expect(screen.queryByRole("slider")).not.toBeInTheDocument();
 
     // Adaptive band theme applied on root + meta theme-color updated
-    expect(document.documentElement.getAttribute("data-aqi-band")).toBe("very_poor");
+    await waitFor(() =>
+      expect(document.documentElement.getAttribute("data-aqi-band")).toBe("very_poor")
+    );
     const themeMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
     expect(themeMeta?.content).toBe("#991b1b");
 

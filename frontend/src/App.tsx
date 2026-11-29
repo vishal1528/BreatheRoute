@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { SUPPORTED_LANGUAGES, getTranslations } from "./i18n";
 import { fetchAQI, generateDailyPlan, generateWeeklyPlan, localizeApiError } from "./services/api";
 import { stopAllSpeech } from "./services/speech";
@@ -103,7 +103,7 @@ export function App() {
             : "plan";
 
   // Neutral grey-blue theme when no valid reading exists; AQI band colours only when valid for location.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const activeBand = hasValidAqi && aqi ? aqi.band : "neutral";
     applyAqiTheme(activeBand);
     document.documentElement.lang = profile.language;
