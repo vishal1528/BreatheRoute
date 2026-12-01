@@ -33,7 +33,7 @@ jobs:
       - name: Audit production npm dependencies
         run: npm audit --omit=dev
       - name: Upload built PWA bundle for backend SPA integration test
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frontend-dist
           path: frontend/dist
